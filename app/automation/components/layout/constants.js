@@ -83,7 +83,7 @@ export const NAV_GROUPS = [
       { id: 'broadcasts', name: 'Broadcasts', href: '/automation/broadcasts', icon: Send },
       { id: 'meetings', name: 'Meetings', href: '/automation/meetings', icon: CalendarClock },
       { id: 'templates', name: 'Templates', href: '/automation/templates', icon: FileText, match: ['/automation/whatsapp-templates'] },
-      { id: 'call-recovery', name: 'Call recovery', href: '/automation/call-integration', icon: PhoneCall },
+      { id: 'call-recovery', name: 'Calls', href: '/automation/call-integration', icon: PhoneCall },
     ],
   },
   {

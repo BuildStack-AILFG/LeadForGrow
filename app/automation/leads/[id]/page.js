@@ -153,6 +153,7 @@ function LeadDetailPageContent({ params }) {
             onAddNote={detail.addNote}
             onCreateTask={detail.createTask}
             onCompleteTask={detail.completeTask}
+            onCall={detail.initiateCall}
             draft={composerDraft}
           />
           </div>

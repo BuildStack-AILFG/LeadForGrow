@@ -11,6 +11,7 @@ import { isNewChat } from '@/lib/omnichannel/newChat';
 import { INBOX_VIEW_IDS } from '@/app/automation/components/chat/constants';
 import { showUndoToast } from '@/app/automation/components/chat/UndoToast';
 import { showIncomingMessageToast } from '@/app/automation/components/chat/IncomingMessageToast';
+import { startCall } from '@/app/automation/components/calls/startCall';
 
 const VIEW_STORAGE_KEY = 'lfg_ui_inbox_view';
 
@@ -1040,24 +1041,7 @@ export function useChatInbox({ emailFolder = 'inbox', socialFilter = 'all' } = {
   const initiateCall = useCallback(async () => {
     const lead = selectedChat?.leadId;
     if (!lead?.phone) return toast.error('No phone');
-    try {
-      const res = await authFetch('/api/automation/calls/initiate', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          userId: getUserId(),
-          businessId: localStorage.getItem('businessId'),
-          leadId: lead._id,
-          leadPhone: lead.phone
-        })
-      });
-      const result = await res.json();
-      if (result.success) {
-        window.dispatchEvent(new CustomEvent('lfg-initiate-call', { detail: result.data }));
-      } else window.location.href = `tel:${lead.phone}`;
-    } catch {
-      window.location.href = `tel:${lead.phone}`;
-    }
+    await startCall(lead._id, lead.phone);
   }, [selectedChat]);
 
   return {

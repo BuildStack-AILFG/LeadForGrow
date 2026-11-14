@@ -9,6 +9,7 @@ import { buildLeadsQuery, getStatusRowColor, validateStageTransition } from '../
 import { SAVED_VIEWS_KEY } from '../components/leads/constants';
 import { useRealtime, REALTIME_EVENTS } from './useRealtime';
 import { useConfirm } from '@/app/components/ConfirmProvider';
+import { startCall } from '@/app/automation/components/calls/startCall';
 
 const DEFAULT_FILTERS = {
   search: '',
@@ -635,26 +636,7 @@ export function useLeadsWorkspace() {
       toast.error('No phone number');
       return;
     }
-    try {
-      const res = await authFetch('/api/automation/calls/initiate', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          userId: getUserId(),
-          businessId: localStorage.getItem('businessId'),
-          leadId: lead._id,
-          leadPhone: lead.phone
-        })
-      });
-      const result = await res.json();
-      if (result.success) {
-        window.dispatchEvent(new CustomEvent('lfg-initiate-call', { detail: result.data }));
-      } else {
-        window.location.href = `tel:${lead.phone}`;
-      }
-    } catch {
-      window.location.href = `tel:${lead.phone}`;
-    }
+    await startCall(lead._id, lead.phone);
   }, []);
 
   return {

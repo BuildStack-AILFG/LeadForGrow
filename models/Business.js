@@ -330,6 +330,28 @@ const IntegrationCredentialsSchema = new mongoose.Schema({
     lastVerified: { type: Date }
   },
 
+  // Cloud telephony (Exotel). Click-to-call, inbound/missed-call logging and recordings —
+  // see lib/telephony/exotel.js + lib/telephony/callLog.js. Keys and the webhook token are
+  // ENCRYPTED at rest and never returned to the client.
+  exotel: {
+    enabled: { type: Boolean, default: false },
+    accountSid: { type: String },
+    apiKey: { type: String, select: false },
+    apiToken: { type: String, select: false },
+    subdomain: { type: String, enum: ['api.exotel.com', 'api.in.exotel.com'], default: 'api.exotel.com' },
+    exophones: [{ type: String }],
+    defaultExophone: { type: String },
+    recordCalls: { type: Boolean, default: true },
+    webhookToken: { type: String, select: false },
+    agents: [{
+      userId: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+      phone: { type: String },
+    }],
+    connectedAt: { type: Date },
+    lastVerifiedAt: { type: Date },
+    lastEventAt: { type: Date },
+  },
+
   instagram: {
     enabled: { type: Boolean, default: false },
     pageId: { type: String },

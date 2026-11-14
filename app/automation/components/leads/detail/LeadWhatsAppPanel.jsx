@@ -1,7 +1,10 @@
 'use client';
 
 import { useState, useEffect, useRef } from 'react';
-import { Send, MessageSquare, Clock } from 'lucide-react';
+import { Send, MessageSquare, Clock, Phone } from 'lucide-react';
+import { authFetch } from '@/lib/apiClient';
+import Badge from '@/app/components/ui/Badge';
+import { DirectionIcon, RecordingPlayer, STATUS_META, formatDuration, formatWhen } from '../../calls/callUi';
 import Link from 'next/link';
 import WarningNote from '@/app/components/ui/WarningNote';
 import { WhatsAppIcon, InstagramIcon, FacebookIcon, GmailIcon } from '../../chat/BrandIcons';
@@ -173,36 +176,57 @@ export default function LeadWhatsAppPanel({ lead, messages = [], onSend, sending
   );
 }
 
-export function LeadCallsTab({ activities = [] }) {
-  const calls = activities.filter((a) => a.type === 'contacted' || a.type === 'call').reverse();
+export function LeadCallsTab({ leadId, phone, onCall }) {
+  // Real call history from the call log (Exotel). Recordings play through the authenticated API.
+  const [calls, setCalls] = useState(null);
+  useEffect(() => {
+    if (!leadId) return undefined;
+    let alive = true;
+    const load = () => authFetch(`/api/automation/calls?leadId=${leadId}&limit=50`)
+      .then((r) => r.json())
+      .then((j) => { if (alive) setCalls(j.success ? j.data : []); })
+      .catch(() => { if (alive) setCalls([]); });
+    load();
+    const onSaved = (e) => { if (!e.detail?.leadId || e.detail.leadId === String(leadId)) load(); };
+    window.addEventListener('lfg-call-saved', onSaved);
+    return () => { alive = false; window.removeEventListener('lfg-call-saved', onSaved); };
+  }, [leadId]);
 
+  if (calls === null) return <p className="py-12 text-center text-sm text-fg-tertiary">Loading calls…</p>;
   if (!calls.length) {
-    return <p className="text-sm text-fg-tertiary dark:text-fg-tertiary text-center py-12">No call history yet.</p>;
+    return (
+      <div className="py-12 text-center">
+        <p className="text-sm text-fg-tertiary">No calls with this lead yet.</p>
+        {phone && onCall && (
+          <button type="button" onClick={onCall} className="mt-3 inline-flex items-center gap-1.5 rounded bg-accent px-3 py-1.5 text-sm font-medium text-on-brand hover:bg-accent-hover">
+            <Phone className="h-4 w-4" /> Call {phone}
+          </button>
+        )}
+      </div>
+    );
   }
 
   return (
-    <ul className="space-y-3 max-h-[560px] overflow-y-auto">
-      {calls.map((call, idx) => (
-        <li key={call._id || idx} className="p-4 rounded border border-line dark:border-slate-700">
-          <div className="flex items-center justify-between mb-2">
-            <p className="text-sm font-medium text-fg dark:text-slate-200">Call session</p>
-            {call.metadata?.durationSeconds != null && (
-              <span className="text-xs text-fg-tertiary dark:text-fg-tertiary tabular-nums">{call.metadata.durationSeconds}s</span>
-            )}
-          </div>
-          {call.metadata?.notes && (
-            <p className="text-sm text-fg-secondary dark:text-fg-tertiary mb-2">{call.metadata.notes}</p>
-          )}
-          {call.metadata?.recordingUrl && (
-            <audio controls className="w-full h-9 mt-2">
-              <source src={call.metadata.recordingUrl} type="audio/mpeg" />
-            </audio>
-          )}
-          <p className="text-meta text-fg-tertiary mt-2">
-            {call.performedAt ? new Date(call.performedAt).toLocaleString() : ''}
-          </p>
-        </li>
-      ))}
+    <ul className="max-h-[560px] space-y-3 overflow-y-auto">
+      {calls.map((call) => {
+        const meta = STATUS_META[call.status] || STATUS_META.queued;
+        return (
+          <li key={call.id} className="rounded border border-line p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="flex items-center gap-2 text-sm font-medium text-fg">
+                <DirectionIcon call={call} />
+                {call.direction === 'outbound' ? 'Outgoing call' : call.status === 'missed' ? 'Missed call' : 'Incoming call'}
+                <Badge tone={meta.tone}>{meta.label}</Badge>
+              </p>
+              <span className="text-xs tabular-nums text-fg-tertiary">{formatWhen(call.startedAt)} · {formatDuration(call.durationSec)}</span>
+            </div>
+            {call.agent?.name && <p className="mt-1 text-xs text-fg-tertiary">By {call.agent.name}</p>}
+            {call.status === 'failed' && call.error && <p className="mt-1 text-xs text-danger">{call.error}</p>}
+            {call.notes && <p className="mt-2 text-sm text-fg-secondary">{call.notes}</p>}
+            {call.hasRecording && <div className="mt-2"><RecordingPlayer callId={call.id} /></div>}
+          </li>
+        );
+      })}
     </ul>
   );
 }

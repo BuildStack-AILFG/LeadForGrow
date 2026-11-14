@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRealtime, REALTIME_EVENTS } from './useRealtime';
 import { playMessageChime, playLeadChime, playPaidChime } from '@/lib/notifications/soundPlayer';
 import { CHANNEL_META } from '@/lib/omnichannel/constants';
+import { getUserId } from '@/lib/apiClient';
 
 /**
  * useAppNotifications — global notification behaviour for the workspace.
@@ -157,6 +158,20 @@ export function useAppNotifications() {
           url: event.data?.billId
             ? `/automation/bills?view=detail&id=${event.data.billId}`
             : '/automation/bills',
+        });
+      }
+      // CALL_UPDATED — an incoming call is ringing on the business number (Exotel). Only the
+      // first event of the call (status ringing) alerts; later updates are silent.
+      else if (event.type === REALTIME_EVENTS.CALL_UPDATED) {
+        if (event.data?.direction !== 'inbound' || event.data?.status !== 'ringing') return;
+        const myId = getUserId();
+        if (event.data?.userId && myId && event.data.userId !== myId) return;
+        playMessageChime();
+        startTitleFlash('Incoming call · LeadForGrow');
+        maybeShowBrowserNotification({
+          title: 'Incoming call',
+          body: event.data?.customerNumber ? `From ${event.data.customerNumber}` : 'Someone is calling your business number.',
+          url: event.data?.leadId ? `/automation/leads/${event.data.leadId}` : '/automation/call-integration',
         });
       }
     }, [enabled, startTitleFlash, maybeShowBrowserNotification]),

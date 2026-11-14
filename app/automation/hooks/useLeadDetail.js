@@ -9,6 +9,7 @@ import { validateStageTransition } from '@/lib/crm/leadStages';
 import { getConversationId } from '@/app/automation/components/leads/detail/leadChannels';
 import { useConfirm } from '@/app/components/ConfirmProvider';
 import { toWhatsAppNumber } from '@/lib/whatsapp/waPhone';
+import { startCall } from '@/app/automation/components/calls/startCall';
 
 export function useLeadDetail(leadId) {
   const confirm = useConfirm();
@@ -346,26 +347,7 @@ export function useLeadDetail(leadId) {
       toast.error('No phone number');
       return;
     }
-    try {
-      const res = await authFetch('/api/automation/calls/initiate', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          userId: getUserId(),
-          businessId: localStorage.getItem('businessId'),
-          leadId: lead._id,
-          leadPhone: lead.phone
-        })
-      });
-      const result = await res.json();
-      if (result.success) {
-        window.dispatchEvent(new CustomEvent('lfg-initiate-call', { detail: result.data }));
-      } else {
-        window.location.href = `tel:${lead.phone}`;
-      }
-    } catch {
-      window.location.href = `tel:${lead.phone}`;
-    }
+    await startCall(lead._id, lead.phone);
   }, [lead]);
 
   const openWhatsApp = useCallback(

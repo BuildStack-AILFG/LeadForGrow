@@ -23,13 +23,14 @@ export default function LeadDetailWorkspace({
   onAddNote,
   onCreateTask,
   onCompleteTask,
+  onCall,
   draft = null
 }) {
   const [tab, setTab] = useState('whatsapp');
   useEffect(() => {
     if (draft?.text) setTab('whatsapp');
   }, [draft]);
-  const hasCalls = (lead.activities || []).some((a) => a.type === 'contacted' || a.type === 'call');
+  const hasCalls = (lead.activities || []).some((a) => ['call_outgoing', 'call_incoming', 'call_missed', 'contacted_call'].includes(a.type));
   const visibleTabs = TABS.filter((t) => t.id !== 'calls' || lead.phone || hasCalls);
   const messages = (lead.messages || []).filter((m) => !m.isInternal);
   const threadChannels = getMessageChannels(messages);
@@ -84,7 +85,7 @@ export default function LeadDetailWorkspace({
             onComplete={onCompleteTask}
           />
         )}
-        {tab === 'calls' && <LeadCallsTab activities={lead.activities || []} />}
+        {tab === 'calls' && <LeadCallsTab leadId={lead._id} phone={lead.phone} onCall={onCall} />}
       </div>
     </div>
   );

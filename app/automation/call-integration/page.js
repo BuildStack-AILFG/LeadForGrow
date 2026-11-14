@@ -1,853 +1,411 @@
 'use client';
 
-import { useEffect, useState, useCallback } from 'react';
-import {
-  PhoneCall,
-  Settings,
-  RefreshCcw,
-  Play,
-  Phone,
-  PhoneOff,
-  Trash2,
-  ShieldCheck,
-  Bot as Sparkles,
-  TrendingUp,
-  PhoneMissed,
-  Cpu,
-  MessageSquare,
-  Check
-} from 'lucide-react';
+/**
+ * Calls — click-to-call, call log, missed calls and Exotel setup.
+ * URL kept as /automation/call-integration (sidebar: Calls).
+ */
+import { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
+import Link from 'next/link';
+import { useRouter, useSearchParams } from 'next/navigation';
+import { Copy, Check, Phone, PhoneCall, PhoneMissed, Settings2, RefreshCw, ExternalLink } from 'lucide-react';
 import { toast } from 'react-hot-toast';
 import { authFetch } from '@/lib/apiClient';
-import AutoPageIntro from '../components/shared/tour/AutoPageIntro';
 import { useConfirm } from '@/app/components/ConfirmProvider';
+import { useRealtime, REALTIME_EVENTS } from '@/app/automation/hooks/useRealtime';
+import {
+  Badge, Button, EmptyState, Input, MetricStrip, PageHeader, SegmentedControl, Switch, Tabs,
+  TableFrame, Table, THead, Th, Tr, Td, TableSkeleton,
+} from '@/app/components/ui';
+import { DirectionIcon, RecordingPlayer, STATUS_META, formatDuration, formatWhen } from '../components/calls/callUi';
+import { startCall } from '../components/calls/startCall';
 
-export default function CallIntegrationPage() {
-  const confirm = useConfirm();
-  const [usage, setUsage] = useState({
-    callbacksUsed: 0,
-    maxCallbacks: 50,
-    secondsUsed: 0,
-    maxSeconds: 3000,
-    limitReached: false,
-    connectedPhone: ''
-  });
-  const [loading, setLoading] = useState(true);
-  const [connecting, setConnecting] = useState(false);
-  const [phoneInput, setPhoneInput] = useState('');
-  const [testNumber, setTestNumber] = useState('');
-  const [showCarrierHelp, setShowCarrierHelp] = useState(false);
-  const [bridgeSimNumber, setBridgeSimNumber] = useState('');
-  const [activeTab, setActiveTab] = useState('overview');
-  const [settings, setSettings] = useState({
-    enabled: true,
-    voiceId: 'en-US-Neural2-F',
-    recordCalls: false,
-    greetingMessage: 'Hello, I am the AI assistant.',
-    enableSmsFollowup: true,
-    telephony: {
-      provider: 'vapi',
-      apiKey: '',
-      assistantId: '',
-      phoneNumberId: ''
-    }
-  });
-  const [saving, setSaving] = useState(false);
-  const [wizardStep, setWizardStep] = useState(1);
-  const [missedCalls, setMissedCalls] = useState([]);
-  const [verifying, setVerifying] = useState(false);
+const VIEWS = [
+  { value: 'all', label: 'All' },
+  { value: 'outgoing', label: 'Outgoing' },
+  { value: 'incoming', label: 'Incoming' },
+];
 
-  const fetchUsage = useCallback(async () => {
-    try {
-      let bId = localStorage.getItem('businessId');
+function CallsTable({ calls, loading, missed, onCallBack }) {
+  if (loading) return <TableSkeleton rows={6} />;
+  return (
+    <>
+      {/* Desktop */}
+      <TableFrame className="hidden md:block">
+        <Table>
+          <THead>
+            <Th width={44}><span className="sr-only">Type</span></Th>
+            <Th>Contact</Th>
+            <Th>Agent</Th>
+            <Th>Status</Th>
+            <Th align="right">Duration</Th>
+            <Th>When</Th>
+            <Th>Recording</Th>
+            <Th>Notes</Th>
+            {missed && <Th align="right"><span className="sr-only">Actions</span></Th>}
+          </THead>
+          <tbody>
+            {calls.map((c) => {
+              const meta = STATUS_META[c.status] || STATUS_META.queued;
+              return (
+                <Tr key={c.id}>
+                  <Td><DirectionIcon call={c} /></Td>
+                  <Td>
+                    {c.lead?.id ? (
+                      <Link href={`/automation/leads/${c.lead.id}`} className="font-medium text-fg hover:underline">{c.lead.name || c.customerNumber}</Link>
+                    ) : <span className="font-medium text-fg">{c.customerNumber || 'Unknown'}</span>}
+                    <div className="text-xs text-fg-tertiary tabular">{c.customerNumber}</div>
+                  </Td>
+                  <Td muted>{c.agent?.name || '—'}</Td>
+                  <Td><Badge tone={meta.tone} dot>{meta.label}</Badge></Td>
+                  <Td align="right" numeric>{formatDuration(c.durationSec)}</Td>
+                  <Td muted className="whitespace-nowrap">{formatWhen(c.startedAt)}</Td>
+                  <Td>{c.hasRecording ? <RecordingPlayer callId={c.id} compact /> : <span className="text-fg-tertiary">—</span>}</Td>
+                  <Td muted className={`max-w-[220px] truncate ${!c.notes && c.error ? 'text-danger' : ''}`} title={c.notes || c.error || ''}>{c.notes || (c.status === 'failed' && c.error) || '—'}</Td>
+                  {missed && (
+                    <Td align="right">
+                      {c.lead?.id && <Button size="sm" variant="primary" icon={Phone} onClick={() => onCallBack(c)}>Call back</Button>}
+                    </Td>
+                  )}
+                </Tr>
+              );
+            })}
+          </tbody>
+        </Table>
+      </TableFrame>
 
-      if (!bId) {
-        const authRes = await authFetch('/api/auth/me');
-        const authData = await authRes.json();
-        if (authData.success) {
-          bId = authData.data.businessId;
-          localStorage.setItem('businessId', bId);
-        }
-      }
+      {/* Mobile */}
+      <ul className="space-y-2 md:hidden">
+        {calls.map((c) => {
+          const meta = STATUS_META[c.status] || STATUS_META.queued;
+          return (
+            <li key={c.id} className="rounded-lg border border-line bg-canvas p-3">
+              <div className="flex items-start gap-3">
+                <DirectionIcon call={c} className="mt-0.5 h-4 w-4 shrink-0" />
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center justify-between gap-2">
+                    {c.lead?.id
+                      ? <Link href={`/automation/leads/${c.lead.id}`} className="truncate font-medium text-fg">{c.lead.name || c.customerNumber}</Link>
+                      : <span className="truncate font-medium text-fg">{c.customerNumber || 'Unknown'}</span>}
+                    <Badge tone={meta.tone}>{meta.label}</Badge>
+                  </div>
+                  <p className="mt-0.5 text-xs text-fg-tertiary">{formatWhen(c.startedAt)} · {formatDuration(c.durationSec)}{c.agent?.name ? ` · ${c.agent.name}` : ''}</p>
+                  {c.notes && <p className="mt-1 line-clamp-2 text-sm text-fg-secondary">{c.notes}</p>}
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    {c.hasRecording && <RecordingPlayer callId={c.id} compact />}
+                    {missed && c.lead?.id && <Button size="sm" variant="primary" icon={Phone} onClick={() => onCallBack(c)}>Call back</Button>}
+                  </div>
+                </div>
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+    </>
+  );
+}
 
-      if (!bId) return;
-
-      const res = await authFetch(`/api/automation/call-integration?businessId=${bId}`);
-      const result = await res.json();
-
-      if (result.success && result.data) {
-        setUsage(prev => ({
-          ...prev,
-          ...result.data,
-          maxCallbacks: 50,
-          maxSeconds: 3000
-        }));
-        setMissedCalls(result.data.missedCalls || []);
-        if (result.data.connectedPhone) {
-          setPhoneInput(result.data.connectedPhone);
-          // If we have a connected phone, move to at least Step 2
-          if (result.data.settings?.telephony?.apiKey) {
-            setWizardStep(4);
-          } else {
-            setWizardStep(2);
-          }
-        } else {
-          setWizardStep(1);
-        }
-        if (result.data.settings) {
-          setSettings(result.data.settings);
-        }
-      }
-    } catch (error) {
-      console.error('Failed to fetch usage:', error);
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    fetchUsage();
-  }, [fetchUsage]);
-
-  const handleVerifyCredentials = async () => {
-    setVerifying(true);
-    const tid = toast.loading('Verifying credentials...');
-    try {
-      const res = await authFetch('/api/automation/call-integration', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          action: 'verify',
-          provider: settings.telephony.provider,
-          credentials: settings.telephony
-        })
-      });
-      const result = await res.json();
-      if (result.success) {
-        toast.success('Connection Verified!', { id: tid });
-        setWizardStep(4);
-        handleSaveSettings(); // Auto-save on success
-      } else {
-        toast.error(result.error || 'Verification failed. Check your keys.', { id: tid });
-      }
-    } catch (err) {
-      toast.error('Network error during verification', { id: tid });
-    } finally {
-      setVerifying(false);
-    }
-  };
-
-  const handleTriggerAI = async (missedCallId) => {
-    const tid = toast.loading('Initiating AI Recovery...');
-    try {
-      const res = await authFetch('/api/automation/call-integration', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          action: 'trigger_callback',
-          missedCallId
-        })
-      });
-      if (res.ok) {
-        toast.success('AI is calling the customer now!', { id: tid });
-        fetchUsage();
-      } else {
-        toast.error('Failed to start AI call', { id: tid });
-      }
-    } catch (err) {
-      toast.error('Trigger Error', { id: tid });
-    }
-  };
-
-  const handleDeleteMissed = async (id) => {
-    try {
-      const res = await authFetch(`/api/automation/call-integration?id=${id}`, { method: 'DELETE' });
-      if (res.ok) {
-        toast.success('Entry dismissed');
-        fetchUsage();
-      }
-    } catch (err) {
-      toast.error('Delete failed');
-    }
-  };
-
-  const handleConnect = async (e) => {
-    if (e) e.preventDefault();
-    if (!phoneInput) return toast.error('Please enter a phone number');
-
-    setConnecting(true);
-    try {
-      const bId = localStorage.getItem('businessId');
-      const res = await authFetch('/api/automation/call-integration', {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ businessId: bId, phone: phoneInput })
-      });
-
-      const result = await res.json();
-      if (result.success) {
-        toast.success('SIM Linked successfully');
-        setUsage(prev => ({ ...prev, connectedPhone: phoneInput }));
-        setWizardStep(2);
-      } else {
-        throw new Error(result.error);
-      }
-    } catch (error) {
-      toast.error('Failed to connect SIM');
-    } finally {
-      setConnecting(false);
-    }
-  };
-
-  const handleSaveSettings = async (e) => {
-    if (e) e.preventDefault();
-    setSaving(true);
-    try {
-      const bId = localStorage.getItem('businessId');
-      const res = await authFetch('/api/automation/call-integration', {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ businessId: bId, settings })
-      });
-      if (res.ok) {
-        if (e) toast.success('Configuration saved');
-      }
-    } catch (err) {
-      toast.error('Failed to save');
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const handleSimulate = async () => {
-    if (!testNumber) return toast.error('Enter a number to simulate');
-    const bId = localStorage.getItem('businessId');
-    const res = await authFetch('/api/automation/call-integration', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        action: 'simulate_missed',
-        businessId: bId,
-        callerNumber: testNumber,
-        businessNumber: usage.connectedPhone // The SIM number linked by the user
-      })
-    });
-    if (res.ok) {
-      toast.success('Simulated missed call received!');
-      fetchUsage();
-    }
-  };
-
-  const handleTestBridge = async () => {
-    const tid = toast.loading('Calling your personal phone...');
-    try {
-      const bId = localStorage.getItem('businessId');
-      const res = await authFetch('/api/automation/call-integration', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'test_connection', businessId: bId })
-      });
-      if (res.ok) {
-        toast.success('Calling now! Miss the call to test.', { id: tid });
-      } else {
-        toast.error('Failed to trigger test call', { id: tid });
-      }
-    } catch (err) {
-      toast.error('Error triggering test', { id: tid });
-    }
-  };
-
-  const handleBridgeSimulate = async () => {
-    if (!bridgeSimNumber) return toast.error('Enter "X Guy" number to simulate');
-    const tid = toast.loading('Simulating forwarded call...');
-    try {
-      const bId = localStorage.getItem('businessId');
-      const res = await authFetch('/api/automation/call-integration/inbound?businessId=' + bId, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          From: bridgeSimNumber,
-          ForwardedFrom: usage.connectedPhone, // The user's personal number
-          To: settings.telephony?.phoneNumberId,
-          AccountSid: 'MOCK_TWILIO' // Trigger TwiML logic
-        })
-      });
-      if (res.ok) {
-        toast.success('Simulation Successful! Check table.', { id: tid });
-        fetchUsage();
-      } else {
-        toast.error('Simulation failed', { id: tid });
-      }
-    } catch (err) {
-      toast.error('Error simulating bridge', { id: tid });
-    }
-  };
-
-  const handleResetIntegration = async () => {
-    if (!(await confirm({ title: 'Reset integration', message: 'Are you sure you want to reset your integration? This will clear your settings and SIM link.', confirmLabel: 'Reset', danger: true }))) return;
-
-    try {
-      const bId = localStorage.getItem('businessId');
-      const res = await authFetch(`/api/automation/call-integration?action=reset&businessId=${bId}`, {
-        method: 'DELETE'
-      });
-      if (res.ok) {
-        toast.success('Integration reset successfully');
-        setWizardStep(1);
-        setPhoneInput('');
-        setSettings({
-          enabled: false,
-          voiceId: 'en-US-Neural2-F',
-          recordCalls: false,
-          greetingMessage: 'Hello, I am the AI assistant.',
-          enableSmsFollowup: true,
-          telephony: {
-            provider: 'vapi',
-            apiKey: '',
-            assistantId: '',
-            phoneNumberId: ''
-          }
-        });
-        setUsage(prev => ({ ...prev, connectedPhone: '' }));
-      }
-    } catch (err) {
-      toast.error('Failed to reset integration');
-    }
-  };
-
-  const handleCopyWebhook = () => {
-    const bId = localStorage.getItem('businessId');
-    const url = `${window.location.protocol}//${window.location.host}/api/automation/call-integration/inbound?businessId=${bId}`;
-    navigator.clipboard.writeText(url);
-    toast.success('Webhook URL copied!');
-  };
-
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center min-h-[60vh]">
-        <div className="w-12 h-12 border-4 border-accent border-t-transparent rounded-full animate-spin"></div>
+function CopyField({ label, value }) {
+  const [copied, setCopied] = useState(false);
+  async function copy() {
+    try { await navigator.clipboard.writeText(value); setCopied(true); setTimeout(() => setCopied(false), 1500); } catch { /* text stays selectable */ }
+  }
+  return (
+    <div>
+      <p className="mb-1 text-sm font-medium text-fg">{label}</p>
+      <div className="flex gap-2">
+        <input readOnly value={value} onFocus={(e) => e.target.select()} className="min-w-0 flex-1 rounded border border-line bg-subtle px-2.5 py-2 font-mono text-xs text-fg" />
+        <Button size="md" variant="secondary" icon={copied ? Check : Copy} onClick={copy}>{copied ? 'Copied' : 'Copy'}</Button>
       </div>
-    );
+    </div>
+  );
+}
+
+function Section({ title, description, children }) {
+  return (
+    <section className="grid gap-4 border-b border-line py-6 last:border-0 lg:grid-cols-[280px_1fr] lg:gap-10">
+      <div>
+        <h2 className="font-semibold text-fg">{title}</h2>
+        {description && <p className="mt-1 text-sm text-fg-secondary">{description}</p>}
+      </div>
+      <div className="min-w-0 space-y-4">{children}</div>
+    </section>
+  );
+}
+
+function Setup({ settings, reload, onSaved }) {
+  const confirm = useConfirm();
+  const [form, setForm] = useState({ accountSid: settings.accountSid || '', apiKey: '', apiToken: '', subdomain: settings.subdomain || 'api.exotel.com' });
+  const [editingKeys, setEditingKeys] = useState(!settings.connected);
+  const [busy, setBusy] = useState('');
+  const [myPhone, setMyPhone] = useState(settings.myPhone || '');
+  const [team, setTeam] = useState([]);
+  const [teamPhones, setTeamPhones] = useState({});
+  const [customNumber, setCustomNumber] = useState('');
+
+  useEffect(() => { setMyPhone(settings.myPhone || ''); }, [settings.myPhone]);
+  useEffect(() => {
+    setTeamPhones(Object.fromEntries((settings.agents || []).map((a) => [a.userId, a.phone])));
+  }, [settings.agents]);
+  useEffect(() => {
+    if (!settings.canManage || !settings.connected) return;
+    authFetch('/api/automation/team').then((r) => r.json()).then((j) => {
+      if (j.success) setTeam((j.data || []).filter((m) => m.userId?._id));
+    }).catch(() => {});
+  }, [settings.canManage, settings.connected]);
+
+  async function call(method, body, label) {
+    setBusy(label);
+    try {
+      const res = await authFetch('/api/automation/telephony/exotel', {
+        method, headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined,
+      });
+      const json = await res.json();
+      if (!json.success) throw new Error(json.error || 'Something went wrong');
+      onSaved(json.data);
+      return json.data;
+    } catch (err) {
+      toast.error(err.message);
+      return null;
+    } finally {
+      setBusy('');
+    }
   }
 
-  const maskPhone = (phone) => {
-    if (!phone) return '—';
-    const cleaned = phone.replace(/\D/g, '');
-    if (cleaned.length < 4) return phone;
-    return `+${cleaned.slice(0, 2)} •••• ${cleaned.slice(-4)}`;
-  };
+  async function connect(e) {
+    e.preventDefault();
+    const data = await call('PUT', form, 'connect');
+    if (data) { toast.success('Exotel connected'); setEditingKeys(false); setForm((f) => ({ ...f, apiKey: '', apiToken: '' })); }
+  }
+
+  async function disconnect() {
+    const ok = await confirm({ title: 'Disconnect Exotel?', message: 'Click-to-call and call logging stop until you connect again. Your call history and recordings list are kept.', confirmLabel: 'Disconnect', danger: true });
+    if (ok && await call('DELETE', null, 'disconnect')) { toast.success('Exotel disconnected'); setEditingKeys(true); }
+  }
+
+  const exophoneOptions = useMemo(() => [...new Set([...(settings.exophones || []), settings.defaultExophone].filter(Boolean))], [settings.exophones, settings.defaultExophone]);
+  const teamDirty = useMemo(() => team.some((m) => (teamPhones[m.userId._id] || '') !== ((settings.agents || []).find((a) => a.userId === m.userId._id)?.phone || '')), [team, teamPhones, settings.agents]);
 
   return (
-    <div className="px-8 py-10 min-h-screen bg-[#FDFDFF] font-sans selection:bg-accent-subtle selection:text-accent-fg">
-      {/* 1️⃣ Top Header Bar */}
-      <div className="flex items-center justify-between mb-6 ">
-        <div className="flex items-center gap-3">
-          <div className="w-9 h-9 rounded-md border border-line flex items-center justify-center">
-            <PhoneCall className="w-4 h-4 text-fg-secondary" strokeWidth={1.75} />
-          </div>
-          <div>
-            <h1 className="text-page font-semibold text-fg">Call recovery</h1>
-            <p className="mt-0.5 text-body text-fg-secondary">Capture missed calls and follow up on WhatsApp automatically.</p>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-4">
-          <div className="flex items-center gap-1.5 text-dense text-fg-secondary">
-            <div className="h-1.5 w-1.5 rounded-full bg-success"></div>
-            <span>Active</span>
-          </div>
-
-          <button
-            onClick={handleTestBridge}
-            className="inline-flex h-8 items-center gap-2 rounded-md bg-accent px-3 text-body font-medium text-white hover:bg-accent-hover"
-          >
-            <Play className="h-4 w-4" strokeWidth={1.75} />
-            Test call flow
-          </button>
-
-          <button
-            onClick={() => setWizardStep(2)}
-            className="p-3 bg-canvas border border-line text-fg-tertiary rounded-lg hover:bg-subtle hover:text-fg-secondary transition-all duration-300"
-          >
-            <Settings className="w-5 h-5" />
-          </button>
-        </div>
-      </div>
-
-      <AutoPageIntro />
-
-      {wizardStep === 1 && (
-        <div className="max-w-xl">
-          <div className="rounded-lg border border-line bg-canvas p-6">
-            <h2 className="text-title font-semibold text-fg">Connect your line</h2>
-            <p className="mt-1 text-body text-fg-secondary">Enter the business or personal number whose missed calls you want to capture.</p>
-
-            <form
-              className="mt-5 flex flex-col gap-3"
-              onSubmit={(e) => {
-                e.preventDefault();
-                handleConnect();
-              }}
-            >
-              <label htmlFor="call-recovery-number" className="text-dense font-medium text-fg">Phone number</label>
-              <input
-                id="call-recovery-number"
-                type="tel"
-                placeholder="+91 98765 43210"
-                value={phoneInput}
-                onChange={(e) => setPhoneInput(e.target.value)}
-                className="h-9 w-full rounded-md border border-line bg-canvas px-3 text-body text-fg placeholder:text-fg-tertiary hover:border-line-strong focus:outline-none focus-visible:ring-2 focus-visible:ring-focus"
-              />
-              <button
-                type="submit"
-                disabled={connecting}
-                className="inline-flex h-9 items-center justify-center self-start rounded-md bg-accent px-4 text-body font-medium text-white hover:bg-accent-hover disabled:opacity-50"
-              >
-                {connecting ? 'Connecting…' : 'Continue'}
-              </button>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {wizardStep === 2 && (
-        <div className="grid grid-cols-1 xl:grid-cols-12 gap-8 lg:gap-12 items-start ">
-          {/* Provider Settings (Left) */}
-          <div className="xl:col-span-7">
-            <div className="bg-canvas rounded-lg p-8 lg:p-12 border border-line flex flex-col h-full">
-              <div className="flex items-center gap-4 mb-10">
-                <div className="w-12 h-12 bg-canvas border border-line rounded-lg flex items-center justify-center">
-                  <Settings className="w-6 h-6 text-fg-secondary" />
-                </div>
-                <h2 className="text-title font-semibold text-fg flex-1 pr-12">Provider Settings</h2>
+    <div className="rounded-lg border border-line bg-canvas px-4 sm:px-6">
+      <Section title="Exotel account" description="Calls are placed and recorded through your own Exotel account. Find these under Settings → API in the Exotel dashboard.">
+        {settings.connected && !editingKeys ? (
+          <div className="flex flex-wrap items-center gap-3">
+            <Badge tone="success" dot>Connected</Badge>
+            <span className="text-sm text-fg-secondary">Account <span className="font-mono text-fg">{settings.accountSid}</span> · {settings.subdomain === 'api.in.exotel.com' ? 'Mumbai' : 'Singapore'} region</span>
+            {settings.canManage && (
+              <div className="flex gap-2">
+                <Button size="sm" variant="secondary" onClick={() => setEditingKeys(true)}>Update keys</Button>
+                <Button size="sm" variant="ghost" loading={busy === 'disconnect'} onClick={disconnect}>Disconnect</Button>
               </div>
+            )}
+          </div>
+        ) : settings.canManage ? (
+          <form onSubmit={connect} className="grid gap-3 sm:grid-cols-2">
+            <Input label="Account SID" value={form.accountSid} onChange={(e) => setForm({ ...form, accountSid: e.target.value })} required autoComplete="off" />
+            <label className="block text-sm font-medium text-fg">
+              Region
+              <select value={form.subdomain} onChange={(e) => setForm({ ...form, subdomain: e.target.value })} className="mt-1 w-full rounded border border-line bg-canvas px-2.5 py-2 text-sm text-fg">
+                <option value="api.exotel.com">Singapore (api.exotel.com)</option>
+                <option value="api.in.exotel.com">Mumbai (api.in.exotel.com)</option>
+              </select>
+            </label>
+            <Input label="API key" value={form.apiKey} onChange={(e) => setForm({ ...form, apiKey: e.target.value })} autoComplete="off" placeholder={settings.hasApiKey ? 'Saved — leave empty to keep' : ''} required={!settings.hasApiKey} />
+            <Input label="API token" type="password" value={form.apiToken} onChange={(e) => setForm({ ...form, apiToken: e.target.value })} autoComplete="new-password" placeholder={settings.hasApiKey ? 'Saved — leave empty to keep' : ''} required={!settings.hasApiKey} />
+            <div className="flex gap-2 sm:col-span-2">
+              <Button type="submit" variant="primary" loading={busy === 'connect'}>{settings.connected ? 'Verify and save' : 'Connect Exotel'}</Button>
+              {settings.connected && <Button variant="ghost" onClick={() => setEditingKeys(false)}>Cancel</Button>}
+            </div>
+            <p className="text-xs text-fg-tertiary sm:col-span-2">Keys are encrypted and never shown again. Need an account? Exotel requires KYC and a business number (ExoPhone) before calls can be placed.</p>
+          </form>
+        ) : (
+          <p className="text-sm text-fg-secondary">Exotel isn&apos;t connected yet. Ask your workspace owner or admin to connect it.</p>
+        )}
+      </Section>
 
-              <div className="flex gap-4 mb-10 p-1.5 bg-subtle rounded-lg border border-line">
-                {['vapi', 'twilio'].map(p => (
-                  <button
-                    key={p}
-                    onClick={() => setSettings(s => ({ ...s, telephony: { ...s.telephony, provider: p } }))}
-                    className={`flex-1 py-3.5 px-6 rounded-[16px] font-bold tracking-tight text-sm transition-all duration-300 ${settings.telephony.provider === p
-                        ? 'bg-canvas shadow-popover text-fg'
-                        : 'text-fg-tertiary hover:text-fg-secondary'
-                      }`}
-                  >
-                    {p.toUpperCase()}
-                  </button>
-                ))}
-              </div>
-
-              <div className="space-y-8 flex-1">
-                {settings.telephony.provider === 'vapi' ? (
-                  <>
-                    <div className="space-y-2">
-                      <label className="text-meta font-semibold text-fg-tertiary ml-1">Vapi API Key</label>
-                      <input
-                        type="password"
-                        placeholder="Paste Private API Key"
-                        value={settings.telephony.apiKey}
-                        onChange={(e) => setSettings(s => ({ ...s, telephony: { ...s.telephony, apiKey: e.target.value } }))}
-                        className="w-full px-7 py-4.5 bg-subtle border-2 border-line rounded-lg focus:border-accent outline-none transition-all text-fg font-semibold"
-                      />
-                    </div>
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                      <div className="space-y-2">
-                        <label className="text-meta font-semibold text-fg-tertiary ml-1">Assistant ID</label>
-                        <input
-                          type="text"
-                          placeholder="id_..."
-                          value={settings.telephony.assistantId}
-                          onChange={(e) => setSettings(s => ({ ...s, telephony: { ...s.telephony, assistantId: e.target.value } }))}
-                          className="w-full px-7 py-4.5 bg-subtle border-2 border-line rounded-lg focus:border-accent outline-none transition-all text-fg font-semibold"
-                        />
-                      </div>
-                      <div className="space-y-2">
-                        <label className="text-meta font-semibold text-fg-tertiary ml-1">Phone Number ID</label>
-                        <input
-                          type="text"
-                          placeholder="+1..."
-                          value={settings.telephony.phoneNumberId}
-                          onChange={(e) => setSettings(s => ({ ...s, telephony: { ...s.telephony, phoneNumberId: e.target.value } }))}
-                          className="w-full px-7 py-4.5 bg-subtle border-2 border-line rounded-lg focus:border-accent outline-none transition-all text-fg font-semibold"
-                        />
-                      </div>
-                    </div>
-                  </>
-                ) : (
-                  <>
-                    <div className="space-y-2">
-                      <label className="text-meta font-semibold text-fg-tertiary ml-1">Twilio Account SID</label>
-                      <input
-                        type="text"
-                        placeholder="AC..."
-                        value={settings.telephony.assistantId}
-                        onChange={(e) => setSettings(s => ({ ...s, telephony: { ...s.telephony, assistantId: e.target.value } }))}
-                        className="w-full px-7 py-4.5 bg-subtle border-2 border-line rounded-lg focus:border-accent outline-none transition-all text-fg font-semibold"
-                      />
-                    </div>
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                      <div className="space-y-2">
-                        <label className="text-meta font-semibold text-fg-tertiary ml-1">API Key (SK...)</label>
-                        <input
-                          type="text"
-                          placeholder="SK..."
-                          value={settings.telephony.apiKey}
-                          onChange={(e) => setSettings(s => ({ ...s, telephony: { ...s.telephony, apiKey: e.target.value } }))}
-                          className="w-full px-7 py-4.5 bg-subtle border-2 border-line rounded-lg focus:border-accent outline-none transition-all text-fg font-semibold"
-                        />
-                      </div>
-                      <div className="space-y-2">
-                        <label className="text-meta font-semibold text-fg-tertiary ml-1">API Secret</label>
-                        <input
-                          type="password"
-                          placeholder="Twilio Secret"
-                          value={settings.telephony.apiSecret}
-                          onChange={(e) => setSettings(s => ({ ...s, telephony: { ...s.telephony, apiSecret: e.target.value } }))}
-                          className="w-full px-7 py-4.5 bg-subtle border-2 border-line rounded-lg focus:border-accent outline-none transition-all text-fg font-semibold"
-                        />
-                      </div>
-                    </div>
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                      <div className="space-y-2">
-                        <label className="text-meta font-semibold text-fg-tertiary ml-1">TwiML App SID</label>
-                        <input
-                          type="text"
-                          placeholder="AP..."
-                          value={settings.telephony.twimlAppSid}
-                          onChange={(e) => setSettings(s => ({ ...s, telephony: { ...s.telephony, twimlAppSid: e.target.value } }))}
-                          className="w-full px-7 py-4.5 bg-subtle border-2 border-line rounded-lg focus:border-accent outline-none transition-all text-fg font-semibold"
-                        />
-                      </div>
-                      <div className="space-y-2">
-                        <label className="text-meta font-semibold text-fg-tertiary ml-1">Phone Number</label>
-                        <input
-                          type="text"
-                          placeholder="+1..."
-                          value={settings.telephony.phoneNumberId}
-                          onChange={(e) => setSettings(s => ({ ...s, telephony: { ...s.telephony, phoneNumberId: e.target.value } }))}
-                          className="w-full px-7 py-4.5 bg-subtle border-2 border-line rounded-lg focus:border-accent outline-none transition-all text-fg font-semibold"
-                        />
-                      </div>
-                    </div>
-                  </>
+      {settings.connected && (
+        <>
+          <Section title="Business number" description="The ExoPhone your customers see when you call, and the number they call you on.">
+            {settings.canManage ? (
+              <div className="flex flex-wrap items-end gap-2">
+                {exophoneOptions.length > 0 && (
+                  <select aria-label="Business number" value={settings.defaultExophone} onChange={(e) => call('PATCH', { defaultExophone: e.target.value }, 'number')} className="rounded border border-line bg-canvas px-2.5 py-2 text-sm text-fg">
+                    {!settings.defaultExophone && <option value="">Choose…</option>}
+                    {exophoneOptions.map((n) => <option key={n} value={n}>{n}</option>)}
+                  </select>
                 )}
-
-                <button
-                  onClick={handleVerifyCredentials}
-                  disabled={verifying}
-                  className="w-full py-5 bg-accent text-white rounded-lg font-semibold text-lg hover:bg-accent-hover transition-all mt-6 disabled:opacity-50 flex items-center justify-center gap-2 group"
-                >
-                  {verifying ? <RefreshCcw className="w-5 h-5 animate-spin" /> : <><ShieldCheck className="w-5 h-5 group-hover:scale-110 transition-transform" /> Complete Setup</>}
-                </button>
+                <Input aria-label="Add ExoPhone" placeholder="Type an ExoPhone, e.g. 08047112345" value={customNumber} onChange={(e) => setCustomNumber(e.target.value)} className="w-64" />
+                <Button variant="secondary" disabled={!customNumber.trim()} loading={busy === 'number'} onClick={async () => { if (await call('PATCH', { defaultExophone: customNumber.trim() }, 'number')) setCustomNumber(''); }}>Use this number</Button>
               </div>
+            ) : <p className="text-sm text-fg">{settings.defaultExophone || 'Not chosen yet'}</p>}
+          </Section>
+
+          <Section title="Your mobile number" description="When you click Call on a lead, Exotel rings this phone first, then connects the lead.">
+            <div className="flex flex-wrap items-end gap-2">
+              <Input aria-label="Your mobile number" type="tel" value={myPhone} onChange={(e) => setMyPhone(e.target.value)} placeholder="98765 43210" className="w-56" />
+              <Button variant="primary" disabled={myPhone === (settings.myPhone || '')} loading={busy === 'me'} onClick={async () => { if (await call('PATCH', { myPhone }, 'me')) toast.success('Saved'); }}>Save</Button>
             </div>
-          </div>
+          </Section>
 
-          {/* Setup Blueprint (Right) */}
-          <div className="xl:col-span-5 h-full">
-            <div className="bg-slate-900 rounded-lg p-6 h-full text-white flex flex-col relative overflow-hidden">
-               <div className="absolute top-0 right-0 w-64 h-64 bg-accent/10 blur-[100px] -mr-32 -mt-32"></div>
-               
-               <div className="relative z-10 flex-1">
-                 <div className="flex items-center gap-3 mb-12">
-                   <div className="w-10 h-10 bg-canvas border border-line rounded-lg flex items-center justify-center">
-                     <Sparkles className="w-5 h-5 text-fg-secondary" />
-                   </div>
-                   <div>
-                     <h3 className="text-xl font-semibold tracking-tight text-white leading-none mb-1">Recovery Blueprint</h3>
-                     <p className="text-accent-fg text-meta font-semibold">Setup Intelligence Guide</p>
-                   </div>
-                 </div>
+          {settings.canManage && team.length > 0 && (
+            <Section title="Team numbers" description="Each person's mobile. Incoming calls answered on these numbers are logged against that person.">
+              <ul className="divide-y divide-line rounded border border-line">
+                {team.map((m) => {
+                  const u = m.userId;
+                  const name = [u.firstName, u.lastName].filter(Boolean).join(' ') || u.email;
+                  return (
+                    <li key={u._id} className="flex flex-col gap-2 p-3 sm:flex-row sm:items-center sm:justify-between">
+                      <div className="min-w-0"><p className="truncate text-sm font-medium text-fg">{name}</p><p className="truncate text-xs text-fg-tertiary">{u.email}</p></div>
+                      <Input aria-label={`Mobile number for ${name}`} type="tel" value={teamPhones[u._id] || ''} placeholder={u.phone || 'Mobile number'} onChange={(e) => setTeamPhones({ ...teamPhones, [u._id]: e.target.value })} className="sm:w-56" />
+                    </li>
+                  );
+                })}
+              </ul>
+              <Button variant="primary" disabled={!teamDirty} loading={busy === 'team'} onClick={async () => {
+                const agents = Object.entries(teamPhones).filter(([, p]) => p && p.trim()).map(([userId, phone]) => ({ userId, phone }));
+                if (await call('PATCH', { agents }, 'team')) toast.success('Team numbers saved');
+              }}>Save team numbers</Button>
+            </Section>
+          )}
 
-                 <div className="space-y-10">
-                   {/* Step 1 */}
-                   <div className="flex gap-5 relative">
-                     <div className="absolute top-10 left-5 w-px h-[calc(100%+24px)] bg-slate-800"></div>
-                     <div className="w-10 h-10 bg-slate-800 rounded-lg flex items-center justify-center shrink-0 border border-slate-700 relative z-10">
-                       <PhoneMissed className="w-5 h-5 text-fg-tertiary" />
-                     </div>
-                     <div className="pt-1">
-                       <h4 className="font-semibold text-slate-100 mb-1">Detect Call</h4>
-                       <p className="text-sm text-fg-tertiary leading-relaxed">The system monitors your connected line 24/7 for missed opportunities.</p>
-                     </div>
-                   </div>
+          <Section title="Call recording" description="Recordings are stored by Exotel and played back here. Tell callers that calls may be recorded.">
+            <Switch checked={settings.recordCalls} disabled={!settings.canManage} onChange={(v) => call('PATCH', { recordCalls: v }, 'record')} label="Record calls" />
+          </Section>
 
-                   {/* Step 2 */}
-                   <div className="flex gap-5 relative">
-                     <div className="absolute top-10 left-5 w-px h-[calc(100%+24px)] bg-slate-800"></div>
-                     <div className="w-10 h-10 bg-canvas border border-line rounded-lg flex items-center justify-center shrink-0 relative z-10">
-                       <Cpu className="w-5 h-5 text-fg-secondary" />
-                     </div>
-                     <div className="pt-1">
-                       <h4 className="font-semibold text-white mb-1">AI Context Mapping</h4>
-                       <p className="text-sm text-fg-disabled leading-relaxed font-medium">LFG AI analyzes the lead's history and business context in under 2 seconds.</p>
-                     </div>
-                   </div>
-
-                   {/* Step 3 */}
-                   <div className="flex gap-5 relative">
-                     <div className="w-10 h-10 bg-slate-800 rounded-lg flex items-center justify-center shrink-0 border border-slate-700 relative z-10">
-                       <MessageSquare className="w-5 h-5 text-fg-tertiary" />
-                     </div>
-                     <div className="pt-1">
-                       <h4 className="font-semibold text-slate-100 mb-1">Automated Recovery</h4>
-                       <p className="text-sm text-fg-tertiary leading-relaxed">Personalized recovery messages are sent via SMS/WhatsApp to secure the lead.</p>
-                     </div>
-                   </div>
-                 </div>
-               </div>
-
-               <div className="mt-12 p-6 bg-slate-800/40 rounded-lg border border-slate-800 relative z-10">
-                 <div className="flex items-center gap-3 mb-3">
-                   <div className="w-8 h-8 bg-canvas border border-line rounded-lg flex items-center justify-center">
-                     <TrendingUp className="w-4 h-4 text-fg-secondary" />
-                   </div>
-                   <span className="text-sm font-semibold text-slate-100">Recovery Impact</span>
-                 </div>
-                 <div className="grid grid-cols-2 gap-4">
-                   <div>
-                     <p className="text-meta font-semibold text-fg-tertiary mb-1">Lead Retention</p>
-                     <p className="text-xl font-semibold text-accent-fg">+99.2%</p>
-                   </div>
-                   <div>
-                     <p className="text-meta font-semibold text-fg-tertiary mb-1">Avg. Response</p>
-                     <p className="text-xl font-semibold text-accent-fg">12s</p>
-                   </div>
-                 </div>
-               </div>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {wizardStep === 4 && (
-        <div className="grid grid-cols-12 gap-10 ">
-
-          {/* 3️⃣ Metric Cards (Left Column) */}
-          <div className="col-span-12 lg:col-span-3 space-y-8">
-            <div className="bg-canvas p-8 rounded-lg border border-line transition-shadow ">
-              <p className="text-fg-tertiary text-xs font-semibold mb-4">Calls Today</p>
-              <div className="flex items-baseline gap-2">
-                <p className="text-6xl font-semibold text-fg tracking-tighter">{missedCalls.length}</p>
-                <span className="text-fg-disabled font-semibold text-xl">/ 0</span>
-              </div>
-              <p className="text-meta font-semibold text-accent-fg mt-4 px-2.5 py-1 bg-accent-subtle rounded-full w-fit">Updated just now</p>
-            </div>
-
-            <div className="bg-canvas p-8 rounded-lg border border-line">
-              <p className="text-fg-tertiary text-xs font-semibold mb-4">Recovery Performance</p>
-              <p className="text-hero font-semibold text-fg tracking-tighter">—</p>
-              <p className="text-xs font-medium text-fg-tertiary mt-4">Waiting for first call</p>
-            </div>
-
-            <div className="bg-canvas p-8 rounded-lg border border-line relative overflow-hidden group">
-              <div className="flex items-center justify-between mb-6">
-                <p className="text-fg-tertiary text-xs font-semibold">Active Call Bridge</p>
-                <div className="w-2 h-2 bg-accent rounded-full animate-pulse"></div>
-              </div>
-
-              <div className="space-y-5">
-                <div className="flex items-center justify-between">
-                  <span className="text-fg-tertiary text-xs font-medium">Signal</span>
-                  <span className="flex items-center gap-1.5 text-xs font-semibold text-accent-fg">
-                    <span className="w-1.5 h-1.5 bg-accent rounded-full"></span>
-                    Stable
-                  </span>
-                </div>
-                <div className="flex items-center justify-between">
-                  <span className="text-fg-tertiary text-xs font-medium">Forwarding</span>
-                  <span className="flex items-center gap-1.5 text-xs font-semibold text-accent-fg">
-                    <span className="w-1.5 h-1.5 bg-accent rounded-full"></span>
-                    Active
-                  </span>
-                </div>
-              </div>
-
-              <div className="mt-8 pt-6 border-t border-slate-50">
-                <p className="text-meta font-semibold text-fg-tertiary mb-1.5">Connected Number</p>
-                <p className="text-lg font-semibold text-fg tracking-tight">{maskPhone(usage.connectedPhone)}</p>
-              </div>
-            </div>
-          </div>
-
-          {/* 4️⃣ Center Area (Recovery Stream) */}
-          <div className="col-span-12 lg:col-span-5 flex flex-col">
-            <div className="bg-canvas rounded-lg border border-line overflow-hidden flex-1 flex flex-col relative min-h-[600px]">
-              <div className="absolute inset-0 bg-canvas pointer-events-none"></div>
-
-              <div className="flex items-center justify-between px-10 py-8 border-b border-slate-50 relative z-10">
-                <h3 className="text-xl font-semibold text-fg tracking-tight">Recovery Stream</h3>
-                <div className="flex items-center gap-2">
-                  <span className="w-2 h-2 bg-accent rounded-full animate-pulse"></span>
-                  <span className="text-meta font-semibold text-accent-fg">Live Activity</span>
-                </div>
-              </div>
-
-              <div className="flex-1 flex flex-col relative z-10">
-                {missedCalls.length === 0 ? (
-                  <div className="flex-1 flex flex-col items-center justify-center p-12 text-center ">
-                    <div className="relative mb-8">
-                      <div className="w-24 h-24 bg-accent-subtle rounded-lg flex items-center justify-center text-indigo-200">
-                        <PhoneOff className="w-12 h-12" />
-                      </div>
-                      <div className="absolute -inset-4 bg-accent-subtle/30 rounded-full blur-2xl animate-pulse -z-10 hidden"></div>
-                    </div>
-                    <h4 className="text-xl font-semibold text-fg mb-2">Waiting for incoming calls</h4>
-                    <p className="text-sm font-medium text-fg-tertiary max-w-[280px] leading-relaxed">
-                      When a call is unanswered, it will appear here instantly with follow-up status.
-                    </p>
-                  </div>
-                ) : (
-                  <div className="space-y-4 p-6 overflow-y-auto max-h-[700px]">
-                    {missedCalls.map(call => (
-                      <div key={call._id} className="group p-6 bg-canvas hover:bg-subtle rounded-lg border border-slate-50 hover:border-line transition-all duration-300 flex items-center justify-between hover:shadow-popover">
-                        <div className="flex items-center gap-5">
-                          <div className="w-14 h-14 bg-subtle group-hover:bg-canvas rounded-lg flex items-center justify-center text-fg-tertiary group-hover:text-accent-fg transition-colors">
-                            <Phone className="w-6 h-6" />
-                          </div>
-                          <div>
-                            <p className="font-semibold text-fg text-lg tracking-tight">{call.callerNumber}</p>
-                            <p className="text-meta text-fg-tertiary font-semibold mt-1">Missed {new Date(call.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</p>
-                          </div>
-                        </div>
-
-                        <div className="flex items-center gap-3">
-                          <button
-                            onClick={() => handleTriggerAI(call._id)}
-                            className="px-5 py-3 bg-canvas text-accent-fg border border-line rounded-lg font-semibold text-xs hover:bg-accent-hover hover:text-white transition-all active:scale-95"
-                          >
-                            Recover Now
-                          </button>
-
-                          <button
-                            onClick={() => handleDeleteMissed(call._id)}
-                            className="p-3 text-fg-disabled hover:text-danger transition-colors"
-                          >
-                            <Trash2 className="w-5 h-5" />
-                          </button>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-
-              <div className="p-6 border-t border-slate-50 bg-subtle/30 relative z-10 flex items-center justify-center gap-6">
-                <p className="text-meta font-semibold text-fg-tertiary flex items-center gap-1.5">
-                  <div className="w-1 h-1 bg-fg-disabled rounded-full"></div>
-                  No calls are recorded
-                </p>
-                <p className="text-meta font-semibold text-fg-tertiary flex items-center gap-1.5">
-                  <div className="w-1 h-1 bg-fg-disabled rounded-full"></div>
-                  Secure by default
-                </p>
-              </div>
-            </div>
-          </div>
-
-          {/* 5️⃣ Right Panel — Guided Setup (Major Redesign) */}
-          <div className="col-span-12 lg:col-span-4 space-y-8 ">
-            <div className="bg-canvas p-6 rounded-lg border border-line relative group overflow-hidden">
-              <div className="absolute top-0 right-0 w-40 h-40 bg-accent-subtle rounded-full -mr-20 -mt-20 blur-3xl transition-transform group-hover:scale-150 hidden"></div>
-
-              <div className="relative z-10">
-                <h3 className="text-2xl font-semibold text-fg tracking-tight mb-2">Call Recovery Setup</h3>
-                <p className="text-fg-tertiary text-sm font-medium mb-10">Takes less than 2 minutes</p>
-
-                <div className="space-y-10 mb-12">
-                  <div className="flex gap-6">
-                    <div className="w-10 h-10 bg-accent text-white rounded-lg flex items-center justify-center font-semibold text-sm flex-shrink-0">1</div>
-                    <div className="flex-1 pt-1.5">
-                      <p className="text-fg font-semibold text-sm mb-2">Enable Call Forwarding</p>
-                      <p className="text-fg-tertiary text-meta font-medium leading-relaxed mb-4">Set your line to forward to our capture node when unanswered.</p>
-                      <button
-                        onClick={() => {
-                          navigator.clipboard.writeText(settings.telephony?.phoneNumberId || '');
-                          toast.success('Number copied!');
-                        }}
-                        className="px-5 py-2.5 bg-subtle text-accent-fg rounded-lg text-meta font-semibold border border-line hover:bg-accent-subtle transition-colors flex items-center gap-2"
-                      >
-                        <RefreshCcw className="w-3.5 h-3.5" />
-                        Copy Forwarding Number
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="flex gap-6">
-                    <div className="w-10 h-10 bg-accent-subtle text-accent-fg rounded-lg flex items-center justify-center font-semibold text-sm flex-shrink-0">
-                      <div className="w-1.5 h-1.5 bg-accent rounded-full"></div>
-                    </div>
-                    <div className="flex-1 pt-1.5">
-                      <div className="flex items-center gap-2 mb-2">
-                        <p className="text-fg font-semibold text-sm">Connect to LeadForGrow</p>
-                        <span className="flex items-center gap-1 text-meta font-semibold text-accent-fg px-2 py-0.5 bg-accent-subtle rounded-full">
-                          Connected
-                        </span>
-                      </div>
-                      <p className="text-fg-tertiary text-meta font-medium leading-relaxed">Your neural link is active and synchronized.</p>
-                    </div>
-                  </div>
-
-                  <div className="flex gap-6">
-                    <div className="w-10 h-10 bg-subtle text-fg-tertiary rounded-lg flex items-center justify-center font-semibold text-sm flex-shrink-0">3</div>
-                    <div className="flex-1 pt-1.5">
-                      <p className="text-fg font-semibold text-sm mb-2 text-accent-fg">Test Your Setup</p>
-                      <p className="text-fg-tertiary text-meta font-medium leading-relaxed mb-6">Verify incoming signals reach your recovery system successfully.</p>
-                      <button
-                        onClick={handleTestBridge}
-                        className="w-full py-4 bg-accent text-white rounded-lg font-semibold text-sm hover:scale-[1.02] active:scale-95 transition-all"
-                      >
-                        Test call flow
-                      </button>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="p-5 bg-subtle rounded-lg border border-line flex items-center gap-4">
-                  <div className="w-10 h-10 bg-canvas rounded-lg flex items-center justify-center text-fg-tertiary">
-                    <Settings className="w-5 h-5" />
-                  </div>
-                  <div className="flex-1">
-                    <p className="text-meta font-semibold text-fg-tertiary">Trust Signal</p>
-                    <p className="text-meta font-semibold text-fg-secondary">Designed for healthcare & service teams</p>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {/* Simulation Sandbox - Styled as a secondary card */}
-            <div className="bg-subtle p-8 rounded-lg border border-line">
-              <div className="flex items-center justify-between mb-6">
-                <p className="text-fg-tertiary text-meta font-semibold">Automation Sandbox</p>
-                <button
-                  onClick={handleResetIntegration}
-                  className="text-meta font-semibold text-danger hover:text-danger"
-                >
-                  Reset All
-                </button>
-              </div>
-              <div className="space-y-4">
-                <input
-                  type="text"
-                  placeholder="Simulation Number (+91...)"
-                  value={bridgeSimNumber}
-                  onChange={(e) => setBridgeSimNumber(e.target.value)}
-                  className="w-full bg-canvas border border-line rounded-lg px-6 py-3.5 text-fg text-sm outline-none font-semibold placeholder:text-fg-disabled focus:border-line-strong transition-colors"
-                />
-                <button
-                  onClick={handleBridgeSimulate}
-                  className="w-full bg-accent text-white py-3.5 rounded-md font-medium text-xs hover:bg-accent-hover transition-all"
-                >
-                  Run Signal Test
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
+          {settings.webhooks && (
+            <Section title="Incoming and missed calls" description="Do this once in Exotel so calls to your business number are logged here.">
+              <ol className="list-decimal space-y-1.5 pl-5 text-sm text-fg-secondary">
+                <li>In Exotel open <strong className="text-fg">App Bazaar → Create</strong> and add these applets in order: <strong className="text-fg">Passthru → Connect → Passthru → Hangup</strong>.</li>
+                <li>In both Passthru applets paste the URL below.</li>
+                <li>In Connect, add your team&apos;s numbers (the same ones as above) and turn on call recording.</li>
+                <li>Assign the flow to your ExoPhone. Calls placed from this CRM report back automatically — nothing else to set up.</li>
+              </ol>
+              <CopyField label="Passthru URL (incoming calls)" value={settings.webhooks.incoming} />
+              <p className="text-xs text-fg-tertiary">
+                {settings.lastEventAt ? `Last event from Exotel: ${formatWhen(settings.lastEventAt)}.` : 'No event received from Exotel yet.'} Keep this URL private — it contains your workspace&apos;s secret token.
+              </p>
+            </Section>
+          )}
+        </>
       )}
     </div>
   );
 }
 
+function CallsPageInner() {
+  const router = useRouter();
+  const search = useSearchParams();
+  const [tab, setTab] = useState(search.get('tab') || 'log');
+  const [view, setView] = useState('all');
+  const [settings, setSettings] = useState(null);
+  const [calls, setCalls] = useState([]);
+  const [counts, setCounts] = useState({ all: 0, outgoing: 0, incoming: 0, missed: 0 });
+  const [loading, setLoading] = useState(true);
+  const [settingsError, setSettingsError] = useState(false);
 
+  const loadSettings = useCallback(async () => {
+    try {
+      const res = await authFetch('/api/automation/telephony/exotel');
+      const json = await res.json();
+      if (!json.success) throw new Error();
+      setSettings(json.data);
+      setSettingsError(false);
+      if (!json.data.connected && !search.get('tab')) setTab('setup');
+    } catch {
+      setSettingsError(true);
+    }
+  }, [search]);
 
+  const loadCalls = useCallback(async ({ quiet = false } = {}) => {
+    if (!quiet) setLoading(true);
+    try {
+      const v = tab === 'missed' ? 'missed' : view;
+      const res = await authFetch(`/api/automation/calls?view=${v}&limit=100`);
+      const json = await res.json();
+      if (json.success) { setCalls(json.data); setCounts(json.counts); }
+    } catch { /* keep the old list */ } finally {
+      setLoading(false);
+    }
+  }, [tab, view]);
+
+  useEffect(() => { loadSettings(); }, [loadSettings]);
+  useEffect(() => { if (tab !== 'setup') loadCalls(); }, [tab, view, loadCalls]);
+  useEffect(() => {
+    const onSaved = () => loadCalls({ quiet: true });
+    window.addEventListener('lfg-call-saved', onSaved);
+    return () => window.removeEventListener('lfg-call-saved', onSaved);
+  }, [loadCalls]);
+  useRealtime({ onEvent: (e) => { if (e?.type === REALTIME_EVENTS.CALL_UPDATED && tab !== 'setup') loadCalls({ quiet: true }); } });
+
+  function changeTab(t) {
+    setTab(t);
+    router.replace(`/automation/call-integration${t === 'log' ? '' : `?tab=${t}`}`, { scroll: false });
+  }
+
+  const connected = !!settings?.connected;
+  const metrics = [
+    { label: 'Total calls', value: counts.all },
+    { label: 'Outgoing', value: counts.outgoing },
+    { label: 'Incoming', value: counts.incoming },
+    { label: 'Missed', value: counts.missed },
+  ];
+
+  return (
+    <div className="min-h-full bg-canvas">
+      <PageHeader
+        title="Calls"
+        description="Call leads from your business number. Every call, recording and missed call is saved here and on the lead."
+        meta={settings ? <Badge tone={connected ? 'success' : 'neutral'} dot>{connected ? `Exotel · ${settings.defaultExophone || 'no number chosen'}` : 'Not connected'}</Badge> : null}
+        actions={tab !== 'setup' ? <Button variant="secondary" icon={RefreshCw} onClick={() => loadCalls()}>Refresh</Button> : null}
+        tabs={(
+          <Tabs
+            ariaLabel="Calls"
+            value={tab}
+            onChange={changeTab}
+            tabs={[
+              { value: 'log', label: 'Call log', count: counts.all || undefined },
+              { value: 'missed', label: 'Missed', count: counts.missed || undefined },
+              { value: 'setup', label: 'Setup' },
+            ]}
+          />
+        )}
+      />
+
+      <div className="mx-auto max-w-7xl space-y-5 px-4 py-5 sm:px-6">
+        {settingsError && <p className="text-sm text-danger">Couldn&apos;t load the call settings. Refresh the page to try again.</p>}
+
+        {tab === 'setup' ? (
+          settings ? <Setup settings={settings} reload={loadSettings} onSaved={setSettings} /> : <TableSkeleton rows={4} />
+        ) : (
+          <>
+            <MetricStrip metrics={metrics} loading={loading && !calls.length} />
+            {tab === 'log' && <SegmentedControl ariaLabel="Call direction" value={view} onChange={setView} options={VIEWS} />}
+            {!loading && calls.length === 0 ? (
+              <EmptyState
+                icon={tab === 'missed' ? PhoneMissed : PhoneCall}
+                title={tab === 'missed' ? 'No missed calls' : connected ? 'No calls yet' : 'Connect your business number'}
+                description={
+                  tab === 'missed'
+                    ? 'Calls to your business number that nobody answers show up here, so you can call back.'
+                    : connected
+                      ? 'Click Call on any lead. Your phone rings first, then the lead — the call, its recording and your notes land here.'
+                      : 'Connect Exotel to call leads in one click and keep every call, recording and missed call in the CRM.'
+                }
+                action={!connected ? <Button variant="primary" icon={Settings2} onClick={() => changeTab('setup')}>Set up calling</Button> : <Link href="/automation/leads" className="inline-flex items-center gap-1 text-sm font-medium text-accent hover:underline">Go to leads <ExternalLink className="h-3.5 w-3.5" /></Link>}
+              />
+            ) : (
+              <CallsTable calls={calls} loading={loading && !calls.length} missed={tab === 'missed'} onCallBack={(c) => startCall(c.lead.id, c.customerNumber)} />
+            )}
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+export default function CallsPage() {
+  return (
+    <Suspense fallback={null}>
+      <CallsPageInner />
+    </Suspense>
+  );
+}

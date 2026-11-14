@@ -6,6 +6,7 @@ import { Phone, Bell, X, Calendar, Clock, Volume2, Mail } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { toast } from 'react-hot-toast';
 import { authFetch, getUserId } from '@/lib/apiClient';
+import { startCall } from '@/app/automation/components/calls/startCall';
 
 // Session-scoped "snooze all" — persists across route changes but resets on page reload.
 // Uses sessionStorage so poll intervals in a fresh mount still respect the choice.
@@ -82,18 +83,7 @@ export default function ReminderMonitor() {
 
         // 1. Execute Task Action
         if (task.type === 'call') {
-            const bId = localStorage.getItem('businessId');
-            const res = await authFetch('/api/automation/calls/initiate', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    userId, businessId: bId,
-                    leadId: task.leadId?._id || task.leadId,
-                    leadPhone: task.leadId?.phone || ''
-                })
-            });
-            const result = await res.json();
-            if (result.success) window.dispatchEvent(new CustomEvent('lfg-initiate-call', { detail: result.data }));
+            await startCall(task.leadId?._id || task.leadId, task.leadId?.phone || '');
         } else if (task.type === 'whatsapp') {
             const phone = (task.leadId?.phone || '').replace(/\D/g, '');
             window.open(`https://wa.me/${phone}`, '_blank');
