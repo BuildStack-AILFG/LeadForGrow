@@ -99,7 +99,7 @@ export const TABLE_COLUMNS = [
   { key: 'source', label: 'Source', sortable: true, minWidth: 110, align: 'left' },
   { key: 'status', label: 'Status', sortable: true, minWidth: 120, align: 'left' },
   { key: 'assignedTo', label: 'Owner', sortable: true, minWidth: 130, align: 'left' },
-  { key: 'lastActivity', label: 'Last activity', sortable: true, minWidth: 120, align: 'left' },
+  { key: 'notes', label: 'Notes', sortable: false, minWidth: 200, align: 'left' },
   { key: 'score', label: 'Score', sortable: true, minWidth: 80, align: 'right' },
   { key: 'receivedAt', label: 'Created', sortable: true, minWidth: 100, align: 'left' },
 ];

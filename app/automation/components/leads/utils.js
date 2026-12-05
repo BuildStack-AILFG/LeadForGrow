@@ -271,3 +271,23 @@ export function formatLeadAmount(amount, currency = 'INR') {
   if (n >= 1000) return `${sym}${(n / 1000).toFixed(1)}K`;
   return `${sym}${n.toLocaleString('en-IN')}`;
 }
+
+/**
+ * Notes for the Leads table cell: the newest note (shown truncated) and every
+ * note, newest first, for the hover tooltip.
+ */
+export function leadNotesPreview(notes) {
+  const list = (Array.isArray(notes) ? notes : [])
+    .filter((n) => n && typeof n.text === 'string' && n.text.trim())
+    .slice()
+    .sort((a, b) => new Date(b.addedAt || 0) - new Date(a.addedAt || 0));
+  if (!list.length) return { latest: '', full: '' };
+  const oneLine = (t) => t.replace(/\s+/g, ' ').trim();
+  const full = list
+    .map((n) => {
+      const when = n.addedAt ? new Date(n.addedAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) : '';
+      return when ? `${when}: ${n.text.trim()}` : n.text.trim();
+    })
+    .join('\n\n');
+  return { latest: oneLine(list[0].text), full };
+}

@@ -8,7 +8,7 @@ import LeadActionsMenu from './LeadActionsMenu';
 import LeadColorPicker from './LeadColorPicker';
 import { WhatsAppIcon } from '@/app/automation/components/chat/BrandIcons';
 import { hasWhatsAppHistory } from '@/lib/whatsapp/waPhone';
-import { assigneeName, formatRelative, formatSource, formatDate, getLeadRowBackgroundStyle, getLeadStickyCellStyle, getStatusRowColor, statusLabel } from './utils';
+import { assigneeName, formatSource, leadNotesPreview, formatDate, getLeadRowBackgroundStyle, getLeadStickyCellStyle, getStatusRowColor, statusLabel } from './utils';
 import { Td } from '@/app/components/ui/DataTable';
 import Checkbox from '@/app/components/ui/Checkbox';
 import Avatar from '@/app/components/ui/Avatar';
@@ -24,6 +24,7 @@ function LeadRow({ lead, selected, onSelect, onOpenDrawer, onConvert, teamMember
   const statusColor = getStatusRowColor(lead.status);
   const owner = assigneeName(lead.assignedTo);
   const tinted = !!(lead.rowColor || statusColor);
+  const notes = leadNotesPreview(lead.notes);
 
   return (
     <tr
@@ -70,7 +71,13 @@ function LeadRow({ lead, selected, onSelect, onOpenDrawer, onConvert, teamMember
           <span className="text-fg-tertiary">Unassigned</span>
         )}
       </Td>
-      <Td muted>{formatRelative(lead.lastContactedAt || lead.updatedAt)}</Td>
+      <Td muted className="max-w-[260px]">
+        {notes.latest ? (
+          <p className="truncate" title={notes.full}>{notes.latest}</p>
+        ) : (
+          <span className="text-fg-tertiary">—</span>
+        )}
+      </Td>
       <Td align="right">
         <div className="flex justify-end">
           <LeadScoreBadge intelligence={lead.intelligence} />
