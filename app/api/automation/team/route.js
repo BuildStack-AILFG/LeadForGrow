@@ -6,6 +6,15 @@ import UserAccess from '@/models/access/UserAccess';
 import bcrypt from 'bcryptjs';
 import { withTenantAuth, resolveTenant } from '@/lib/auth';
 import { serverErrorMessage } from '@/lib/api/serverError';
+import { generateTempPassword, buildInviteEmail, sendWorkspaceEmail, loginUrlFor } from '@/lib/team/inviteEmail';
+
+const ROLE_LABELS = { owner: 'Owner', admin: 'Admin', manager: 'Manager', team_member: 'Team member', sales_agent: 'Sales agent', support: 'Support' };
+
+function requestOrigin(req) {
+  const host = (req.headers.get('x-forwarded-host') || req.headers.get('host') || '').split(',')[0].trim();
+  const proto = (req.headers.get('x-forwarded-proto') || (host.startsWith('localhost') ? 'http' : 'https')).split(',')[0].trim();
+  return host ? `${proto}://${host}` : '';
+}
 
 export const GET = withTenantAuth(async (request) => {
   try {
@@ -81,8 +90,9 @@ export const POST = withTenantAuth(async (request) => {
         return NextResponse.json({ success: false, error: 'User is already a team member' }, { status: 400 });
       }
     } else {
-      // Create a new user for the team member
-      const tempPassword = password || Math.random().toString(36).slice(-8);
+      // Create a new user for the team member. The password is temporary either way: the member must choose
+      // their own at first login, so the emailed one stops working once used.
+      const tempPassword = (typeof password === 'string' && password.trim()) ? password.trim() : generateTempPassword(email);
       const hashedPassword = await bcrypt.hash(tempPassword, 10);
 
       targetUser = await User.create({
@@ -92,7 +102,8 @@ export const POST = withTenantAuth(async (request) => {
         firstName,
         lastName,
         phone,
-        role: 'TEAM_MEMBER' // Fixed: matches User model enum
+        role: 'TEAM_MEMBER', // matches User model enum
+        mustRotatePassword: true,
       });
       targetUser._tempPassword = tempPassword; // Attach for return
     }
@@ -109,12 +120,27 @@ export const POST = withTenantAuth(async (request) => {
       .populate('userId', 'email firstName lastName phone lastActivityAt')
       .lean();
 
-    // Include login credentials in response when a new user account was created
+    // Include login credentials in response when a new user account was created (an existing
+    // account keeps its own password, so none is shown or emailed).
     if (targetUser._tempPassword) {
       populatedMember.temporaryPassword = targetUser._tempPassword;
-    } else if (password) {
-      populatedMember.temporaryPassword = password;
     }
+
+    // Email the new member their login details (from the workspace's mailbox, else the platform sender).
+    const inviter = request.user?.userId ? await User.findById(request.user.userId).select('firstName lastName email').lean() : null;
+    const inviterName = inviter ? ([inviter.firstName, inviter.lastName].filter(Boolean).join(' ') || inviter.email) : '';
+    const mail = buildInviteEmail({
+      businessName: business.businessName,
+      inviterName,
+      firstName: firstName || targetUser.firstName,
+      email: targetUser.email,
+      password: targetUser._tempPassword || null,
+      loginUrl: loginUrlFor(requestOrigin(request)),
+      roleLabel: ROLE_LABELS[role] || '',
+    });
+    const sent = await sendWorkspaceEmail(business, { to: targetUser.email, ...mail });
+    if (!sent.success) console.warn(`[Team] invite email to new member failed: ${sent.error}`);
+    populatedMember.inviteEmail = sent.success ? { sent: true, via: sent.via } : { sent: false, error: sent.error };
 
     return NextResponse.json({ success: true, data: populatedMember }, { status: 201 });
   } catch (error) {

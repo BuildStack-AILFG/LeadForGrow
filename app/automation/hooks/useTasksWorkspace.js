@@ -11,6 +11,7 @@ const EMPTY_TASK = {
   type: 'call',
   title: '',
   description: '',
+  notes: '',
   dueDate: '',
   assignedTo: '',
   autoSend: false,

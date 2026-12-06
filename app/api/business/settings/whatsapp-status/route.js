@@ -42,6 +42,8 @@ export const GET = withPlanAccess('settings', async (req) => {
           webhookStatus: wa.enabled ? 'active' : 'inactive',
           templateCount,
           lastVerified: wa.lastVerified,
+          connectionType: wa.connectionType || (wa.enabled ? 'manual' : null),
+          verifiedName: wa.verifiedName || null,
         },
       },
     });
@@ -96,6 +98,8 @@ export const PUT = withPlanAccess('settings', async (req) => {
       appId: pick(body.appId, existing.appId),
       appSecret: encryptOnce(pick(body.appSecret, existing.appSecret)),
       verifyToken: encryptOnce(pick(body.verifyToken, existing.verifyToken)),
+      // A pasted token replaces whatever connected the number before.
+      connectionType: accessToken ? 'manual' : (existing.connectionType || 'manual'),
       lastVerified: new Date(),
     };
     business.markModified('integrationCredentials');

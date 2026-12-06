@@ -38,3 +38,26 @@ export function toDatetimeLocalValue(date) {
     `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
   );
 }
+
+/**
+ * Notes for a task row: the task's own notes plus the linked lead's notes (newest first).
+ * `latest` is one line for the cell, `full` is every note for the hover tooltip.
+ */
+export function taskNotesPreview(task) {
+  const oneLine = (t) => String(t || '').replace(/\s+/g, ' ').trim();
+  const items = [];
+  if (oneLine(task?.notes)) items.push({ label: 'Task', text: String(task.notes).trim(), at: task.updatedAt || task.createdAt });
+  const leadNotes = (Array.isArray(task?.leadId?.notes) ? task.leadId.notes : [])
+    .filter((n) => n && typeof n.text === 'string' && n.text.trim())
+    .slice()
+    .sort((a, b) => new Date(b.addedAt || 0) - new Date(a.addedAt || 0));
+  leadNotes.forEach((n) => items.push({ label: 'Lead', text: n.text.trim(), at: n.addedAt }));
+  if (!items.length) return { latest: '', full: '', count: 0 };
+  const full = items
+    .map((n) => {
+      const when = n.at ? new Date(n.at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) : '';
+      return `${n.label}${when ? ` · ${when}` : ''}: ${n.text}`;
+    })
+    .join('\n\n');
+  return { latest: oneLine(items[0].text), full, count: items.length };
+}

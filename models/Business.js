@@ -298,7 +298,14 @@ const IntegrationCredentialsSchema = new mongoose.Schema({
     // Refreshed from Meta by "Sync status" (test-whatsapp route) and shown on the WhatsApp settings screen.
     // They must be declared: undeclared fields are stored but invisible to `wa.qualityRating`, so the screen showed "Unknown".
     qualityRating: { type: String },   // GREEN | YELLOW | RED | UNKNOWN
-    displayNumber: { type: String }    // e.g. "+91 63669 66120"
+    displayNumber: { type: String },   // e.g. "+91 63669 66120"
+    // How the number was connected: 'manual' (pasted credentials), 'embedded' (Meta Embedded Signup)
+    // or 'coexistence' (Embedded Signup keeping the WhatsApp Business app on the phone).
+    connectionType: { type: String, enum: ['manual', 'embedded', 'coexistence'] },
+    // Two-step verification PIN we set when registering an embedded-signup number. ENCRYPTED at rest.
+    twoStepPin: { type: String },
+    verifiedName: { type: String },
+    connectedAt: { type: Date }
   },
 
   email: {
@@ -365,6 +372,10 @@ const IntegrationCredentialsSchema = new mongoose.Schema({
     // Per-business webhook verify token (lib/instagram/verifyToken.js), ENCRYPTED at rest.
     verifyToken: { type: String },
     profilePicture: { type: String },
+    // 'manual' (pasted token) or 'oauth' (Instagram Business Login). OAuth tokens last 60 days and are refreshed by the scheduler.
+    connectionType: { type: String, enum: ['manual', 'oauth'] },
+    tokenExpiresAt: { type: Date },
+    scopes: [{ type: String }],
     lastSyncAt: { type: Date },
     lastVerified: { type: Date },
     // Set when the owner disconnects Instagram. While set, NO Instagram API call is made for this business

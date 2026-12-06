@@ -13,12 +13,13 @@ import {
   Trash2 } from 'lucide-react';
 import TaskTypeBadge from './TaskTypeBadge';
 import { assigneeName } from '../leads/utils';
-import { formatDueDate, getTimeUntil, isOverdue } from './utils';
+import { formatDueDate, getTimeUntil, isOverdue, taskNotesPreview } from './utils';
 import { useConfirm } from '@/app/components/ConfirmProvider';
 
 function TaskRow({ task, onMarkDone, onReschedule, onCommunicate, onDelete }) {
   const lead = task.leadId;
   const overdue = isOverdue(task.dueDate);
+  const notes = taskNotesPreview(task);
   const confirm = useConfirm();
 
   const handleDelete = async () => {
@@ -53,6 +54,18 @@ function TaskRow({ task, onMarkDone, onReschedule, onCommunicate, onDelete }) {
       </td>
       <td className="py-3 px-3">
         <TaskTypeBadge type={task.type} size="xs" />
+      </td>
+      <td className="py-3 px-3 max-w-[260px] text-xs text-fg-secondary dark:text-fg-tertiary">
+        {notes.latest ? (
+          <div className="flex items-center gap-1.5 min-w-0" title={notes.full}>
+            <p className="truncate">{notes.latest}</p>
+            {notes.count > 1 && (
+              <span className="shrink-0 text-[10px] font-semibold px-1.5 py-0.5 rounded bg-muted dark:bg-slate-800 text-fg-tertiary">+{notes.count - 1}</span>
+            )}
+          </div>
+        ) : (
+          <span className="text-fg-disabled">—</span>
+        )}
       </td>
       <td className="py-3 px-3 whitespace-nowrap">
         <p className="text-xs text-fg-secondary dark:text-fg-disabled tabular-nums">{formatDueDate(task.dueDate)}</p>

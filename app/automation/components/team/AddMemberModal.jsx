@@ -1,6 +1,6 @@
 'use client';
 
-import { X, CheckCircle2 } from 'lucide-react';
+import { X, CheckCircle2, Mail, AlertTriangle } from 'lucide-react';
 
 export default function AddMemberModal({
   open,
@@ -30,16 +30,33 @@ export default function AddMemberModal({
           <div className="p-5 space-y-4">
             <div className="p-4 rounded-lg bg-accent-subtle/80 dark:bg-emerald-950/20 border border-line/80 dark:border-emerald-900/50 text-center">
               <CheckCircle2 className="w-8 h-8 text-accent-fg dark:text-accent-fg mx-auto mb-2" />
-              <p className="text-sm font-medium text-fg dark:text-slate-200 mb-3">Share login credentials</p>
+              <p className="text-sm font-medium text-fg dark:text-slate-200 mb-3">
+                {createdInfo.inviteEmail?.sent ? 'Login details emailed' : 'Share login credentials'}
+              </p>
+              {createdInfo.inviteEmail?.sent ? (
+                <p className="mb-3 inline-flex items-center gap-1.5 text-xs text-accent-fg">
+                  <Mail className="w-3.5 h-3.5" /> We sent the sign-in details to {createdInfo.userId?.email}.
+                </p>
+              ) : createdInfo.inviteEmail ? (
+                <p className="mb-3 flex items-start gap-1.5 text-left text-xs text-warning dark:text-amber-300">
+                  <AlertTriangle className="w-3.5 h-3.5 mt-px shrink-0" />
+                  The email could not be sent ({createdInfo.inviteEmail.error || 'no email sender connected'}). Share the details below yourself.
+                </p>
+              ) : null}
               <div className="space-y-2 text-left">
                 <div className="p-3 rounded-lg bg-canvas dark:bg-slate-900 border border-line dark:border-emerald-900/50">
                   <p className="text-meta text-fg-tertiary font-medium">Email</p>
                   <p className="text-sm font-semibold text-fg dark:text-slate-100">{createdInfo.userId?.email}</p>
                 </div>
-                <div className="p-3 rounded-lg bg-canvas dark:bg-slate-900 border border-line dark:border-emerald-900/50">
-                  <p className="text-meta text-fg-tertiary font-medium">Password</p>
-                  <p className="text-sm font-semibold text-fg dark:text-slate-100 font-mono">{createdInfo.password}</p>
-                </div>
+                {createdInfo.password ? (
+                  <div className="p-3 rounded-lg bg-canvas dark:bg-slate-900 border border-line dark:border-emerald-900/50">
+                    <p className="text-meta text-fg-tertiary font-medium">Temporary password</p>
+                    <p className="text-sm font-semibold text-fg dark:text-slate-100 font-mono break-all">{createdInfo.password}</p>
+                    <p className="mt-1 text-meta text-fg-tertiary">They choose their own password at first sign-in.</p>
+                  </div>
+                ) : (
+                  <p className="text-xs text-fg-tertiary">This person already has a LeadForGrow account and signs in with their own password.</p>
+                )}
               </div>
             </div>
             <button type="button" onClick={onClose} className="w-full py-2.5 text-sm font-medium text-white bg-accent hover:bg-accent-hover rounded-lg">
@@ -90,7 +107,7 @@ export default function AddMemberModal({
                 placeholder="Set password for this member (auto-generated if empty)"
                 className="w-full px-3 py-2 text-sm border border-line dark:border-slate-700 rounded-lg bg-subtle dark:bg-slate-800"
               />
-              <p className="mt-1 text-meta text-fg-tertiary dark:text-fg-tertiary">Share this email and password so they can log in at /user/register?mode=login</p>
+              <p className="mt-1 text-meta text-fg-tertiary dark:text-fg-tertiary">We email the login details to this person. They choose their own password at first sign-in.</p>
             </div>
             <div>
               <label className="block text-xs font-medium text-fg-secondary dark:text-fg-tertiary mb-1">Phone</label>

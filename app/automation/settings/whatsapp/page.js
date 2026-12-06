@@ -11,6 +11,9 @@ import { toast } from 'react-hot-toast';
 import PageLoader from '../../components/PageLoader';
 import WebhookUrlField from '@/app/automation/components/settings/WebhookUrlField';
 import { businessWebhookPath } from '@/lib/meta/webhookUrls';
+import WhatsAppEmbeddedSignup from '@/app/automation/components/settings/WhatsAppEmbeddedSignup';
+
+const CONNECTION_LABELS = { manual: 'Credentials', embedded: 'Connect with Facebook', coexistence: 'WhatsApp Business app + API' };
 
 function StatusRow({ label, value, ok }) {
   return (
@@ -134,6 +137,7 @@ export default function WhatsAppSettingsPage() {
               </span>
             </div>
             <StatusRow label="Provider" value={wa.provider || 'meta'} ok />
+            {wa.connectionType && <StatusRow label="Connected via" value={CONNECTION_LABELS[wa.connectionType] || wa.connectionType} ok />}
             <StatusRow label="Phone Number ID" value={wa.phoneNumberId ? '••••' + wa.phoneNumberId.slice(-4) : '—'} ok={!!wa.phoneNumberId} />
             <StatusRow label="Quality rating" value={wa.qualityRating || 'Unknown'} ok={wa.qualityRating === 'GREEN' || wa.qualityRating === 'HIGH'} />
             <StatusRow label="Verification" value={wa.verificationStatus || (wa.enabled ? 'Verified' : 'Pending')} ok={wa.enabled} />
@@ -141,6 +145,8 @@ export default function WhatsAppSettingsPage() {
             <StatusRow label="Templates synced" value={String(wa.templateCount ?? 0)} ok={(wa.templateCount ?? 0) > 0} />
             <StatusRow label="Last verified" value={wa.lastVerified ? new Date(wa.lastVerified).toLocaleString() : 'Never'} ok={!!wa.lastVerified} />
           </div>
+
+          <WhatsAppEmbeddedSignup connected={!!wa.enabled} onConnected={load} />
 
           {/* Where to point Meta's webhook: the client copies this instead of building the URL by hand. */}
           <div className="bg-canvas dark:bg-slate-900 border border-line dark:border-slate-800 rounded-lg p-5 space-y-4">

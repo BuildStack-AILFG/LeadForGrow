@@ -153,6 +153,15 @@ export default function InstagramSettingsPage() {
   const [manualOpen, setManualOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [form, setForm] = useState({ pageId: '', accessToken: '', username: '', appSecret: '' });
+  // Instagram Business Login availability (server env INSTAGRAM_APP_ID / INSTAGRAM_APP_SECRET).
+  const [oauth, setOauth] = useState(null);
+
+  useEffect(() => {
+    authFetch('/api/business/settings/instagram-oauth')
+      .then((r) => r.json())
+      .then((d) => setOauth(d.success ? d.data : { enabled: false, missing: [] }))
+      .catch(() => setOauth({ enabled: false, missing: [] }));
+  }, []);
 
   const load = async () => {
     setLoading(true);
@@ -169,24 +178,27 @@ export default function InstagramSettingsPage() {
 
   useEffect(() => { load(); }, []);
 
+  // "Connect with Instagram": fetch a fresh authorize URL (signed state) and send the person to Instagram.
+  // Instagram returns them to /automation/settings/instagram/callback, which finishes the connection.
   const handleConnect = async () => {
+    if (oauth && !oauth.enabled) {
+      setManualOpen(true);
+      toast.error(`Connect with Instagram is not set up on the server yet (${(oauth.missing || []).join(', ')}). Use the manual form.`);
+      return;
+    }
     setConnecting(true);
     try {
-      const res = await authFetch('/api/business/settings/instagram-connect', { method: 'POST' });
+      const res = await authFetch('/api/business/settings/instagram-oauth');
       const data = await res.json();
       if (data.success && data.data?.authUrl) {
         window.location.href = data.data.authUrl;
-      } else if (data.success) {
-        toast.success('Instagram connected');
-        load();
-      } else {
-        toast.error(data.error || 'Connect failed');
+        return;
       }
+      toast.error(data.error || `Connect with Instagram is not set up (${(data.data?.missing || []).join(', ')})`);
     } catch {
       toast.error('Connect failed');
-    } finally {
-      setConnecting(false);
     }
+    setConnecting(false);
   };
 
   const handleManualSave = async () => {
@@ -270,6 +282,15 @@ export default function InstagramSettingsPage() {
               </span>
             </div>
             <StatusRow label="Authorization" value={ig.enabled ? 'Active' : 'Required'} ok={ig.enabled} />
+            {ig.connectionType && (
+              <StatusRow
+                label="Connected via"
+                value={ig.connectionType === 'oauth'
+                  ? `Instagram login${ig.tokenExpiresAt ? ` (renews automatically, valid until ${new Date(ig.tokenExpiresAt).toLocaleDateString()})` : ''}`
+                  : 'Credentials'}
+                ok
+              />
+            )}
             <StatusRow label="Webhook status" value={ig.webhookStatus || 'pending'} ok={ig.webhookStatus === 'active'} />
             <StatusRow
               label="Message verification"
@@ -279,6 +300,37 @@ export default function InstagramSettingsPage() {
             <StatusRow label="Last sync" value={ig.lastSyncAt ? new Date(ig.lastSyncAt).toLocaleString() : 'Never'} ok={!!ig.lastSyncAt} />
             <StatusRow label="DM receive" value={ig.enabled ? 'Enabled' : 'Disabled'} ok={ig.enabled} />
             <StatusRow label="DM send" value={ig.enabled ? 'Enabled' : 'Disabled'} ok={ig.enabled} />
+          </div>
+
+          {/* Instagram Business Login: the recommended way, no tokens or IDs to copy. */}
+          <div className="bg-canvas dark:bg-slate-900 border border-line dark:border-slate-800 rounded-lg p-5 space-y-3">
+            <div className="flex items-center gap-2">
+              <InstagramIcon colored className="w-4 h-4" />
+              <p className="text-sm font-semibold text-fg dark:text-slate-50">
+                {ig.enabled ? 'Reconnect with Instagram' : 'Connect with Instagram (recommended)'}
+              </p>
+            </div>
+            <p className="text-xs text-fg-tertiary dark:text-fg-tertiary">
+              Log in to your Instagram professional account and approve access. We store the token, subscribe to messages and
+              comments, and renew the token automatically before it expires.
+            </p>
+            {oauth === null ? (
+              <p className="text-xs text-fg-tertiary">Checking…</p>
+            ) : oauth.enabled ? (
+              <button type="button" onClick={handleConnect} disabled={connecting} className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-medium bg-gradient-to-r from-[#F58529] via-[#DD2A7B] to-[#8134AF] text-white rounded-md hover:opacity-90 disabled:opacity-50">
+                {connecting ? <RefreshCw className="w-4 h-4 animate-spin" /> : <InstagramIcon className="w-4 h-4" />}
+                {ig.enabled ? 'Reconnect with Instagram' : 'Continue with Instagram'}
+              </button>
+            ) : (
+              <p className="flex items-start gap-2 rounded border border-amber-200 dark:border-amber-900/50 bg-amber-50 dark:bg-amber-950/30 px-3 py-2 text-xs text-amber-800 dark:text-amber-300">
+                <AlertTriangle className="w-4 h-4 mt-px shrink-0" />
+                <span>
+                  Not available yet: the platform administrator must set {(oauth.missing || []).join(', ') || 'the Instagram app settings'} on the
+                  server and add <code className="text-meta break-all">{oauth.redirectUri}</code> as a valid OAuth redirect URI in the Instagram app.
+                  Until then, connect manually below.
+                </span>
+              </p>
+            )}
           </div>
 
           <WebhookEvents connected={!!ig.enabled} />
@@ -384,7 +436,7 @@ export default function InstagramSettingsPage() {
           <div className="flex flex-wrap gap-2">
             {!ig.enabled ? (
               <button type="button" onClick={handleConnect} disabled={connecting} className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-medium bg-accent text-white rounded-md hover:opacity-90 disabled:opacity-50">
-                <InstagramIcon className="w-4 h-4" /> Connect with Meta
+                <InstagramIcon className="w-4 h-4" /> Connect with Instagram
               </button>
             ) : (
               <>

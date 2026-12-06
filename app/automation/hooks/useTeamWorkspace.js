@@ -118,10 +118,10 @@ export function useTeamWorkspace() {
         setTeam((prev) => [...prev, data.data]);
         setCreatedMemberInfo({
           ...data.data,
-          password: data.data.temporaryPassword || newMember.password
+          password: data.data.temporaryPassword || null
         });
         setNewMember({ ...EMPTY_MEMBER });
-        toast.success('Team member added');
+        toast.success(data.data.inviteEmail?.sent ? 'Team member added, login details emailed' : 'Team member added');
       } else {
         toast.error(data.error || 'Failed to add member');
       }

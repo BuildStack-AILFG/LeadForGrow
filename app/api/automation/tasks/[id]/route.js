@@ -47,7 +47,7 @@ export const PUT = withPlanAccess('tasks', async (req, { params }) => {
     if (messageContent !== undefined) updates.messageContent = messageContent;
 
     const updatedTask = await Task.findByIdAndUpdate(id, updates, { new: true })
-      .populate('leadId', 'name phone serviceInterest')
+      .populate('leadId', 'name phone serviceInterest notes')
       .populate('assignedTo', 'email');
 
     return NextResponse.json({ success: true, data: updatedTask });

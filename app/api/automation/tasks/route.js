@@ -74,7 +74,7 @@ export const GET = withTenantAuth(async (request) => {
     }
 
     let tasksQuery = Task.find(query)
-      .populate('leadId', 'name phone serviceInterest')
+      .populate('leadId', 'name phone serviceInterest notes')
       .populate('assignedTo', 'email firstName lastName')
       .sort({ dueDate: 1 });
     tasksQuery = tasksQuery.limit(Number.isFinite(dueWithin) ? 100 : TASK_LIST_LIMIT);
@@ -110,7 +110,7 @@ export const POST = withTenantAuth(async (request) => {
 
     const { business } = tenant;
     const body = await request.json();
-    const { leadId, contactId, companyId, dealId, type, title, description, dueDate, assignedTo, priority, autoSend, messageContent, reminderAt } = body;
+    const { leadId, contactId, companyId, dealId, type, title, description, notes, dueDate, assignedTo, priority, autoSend, messageContent, reminderAt } = body;
 
     if (!type || !title || !dueDate || !assignedTo) {
       return NextResponse.json({ success: false, error: 'type, title, dueDate, and assignedTo are required' }, { status: 400 });
@@ -135,6 +135,7 @@ export const POST = withTenantAuth(async (request) => {
       type,
       title,
       description,
+      notes: typeof notes === 'string' && notes.trim() ? notes.trim().slice(0, 5000) : undefined,
       dueDate: new Date(dueDate),
       assignedTo,
       priority: priority || 'medium',
@@ -158,7 +159,7 @@ export const POST = withTenantAuth(async (request) => {
     });
 
     const populatedTask = await Task.findById(task._id)
-      .populate('leadId', 'name phone serviceInterest')
+      .populate('leadId', 'name phone serviceInterest notes')
       .populate('assignedTo', 'email firstName lastName');
 
     return NextResponse.json({ success: true, data: populatedTask }, { status: 201 });

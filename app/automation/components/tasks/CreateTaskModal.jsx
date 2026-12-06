@@ -112,6 +112,17 @@ export default function CreateTaskModal({
             />
           </div>
 
+          <div>
+            <label className="block text-xs font-medium text-fg-secondary dark:text-fg-tertiary mb-1.5">Notes</label>
+            <textarea
+              rows={2}
+              value={task.notes || ''}
+              onChange={(e) => onChange({ ...task, notes: e.target.value })}
+              placeholder="Anything the person doing this task should know"
+              className="w-full px-3 py-2 text-sm bg-subtle dark:bg-slate-800 border border-line dark:border-slate-700 rounded focus:outline-none focus:ring-2 focus:ring-brand/20 resize-none"
+            />
+          </div>
+
           {(task.type === 'email' || task.type === 'whatsapp') && (
             <div className="p-3 bg-subtle dark:bg-slate-800/50 border border-line dark:border-slate-700 rounded space-y-3">
               <div className="flex items-center justify-between">

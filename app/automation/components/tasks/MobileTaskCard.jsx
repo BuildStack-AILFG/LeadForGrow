@@ -12,12 +12,13 @@ import {
   Trash2 } from 'lucide-react';
 import TaskTypeBadge from './TaskTypeBadge';
 import { assigneeName } from '../leads/utils';
-import { formatDueDate, getTimeUntil, isOverdue } from './utils';
+import { formatDueDate, getTimeUntil, isOverdue, taskNotesPreview } from './utils';
 import { useConfirm } from '@/app/components/ConfirmProvider';
 
 export default function MobileTaskCard({ task, onMarkDone, onReschedule, onCommunicate, onDelete }) {
   const lead = task.leadId;
   const overdue = isOverdue(task.dueDate);
+  const notes = taskNotesPreview(task);
   const confirm = useConfirm();
 
   const handleDelete = async () => {
@@ -37,6 +38,11 @@ export default function MobileTaskCard({ task, onMarkDone, onReschedule, onCommu
           <p className="text-sm font-semibold text-fg dark:text-slate-100">{task.title}</p>
           {task.description && (
             <p className="text-xs text-fg-tertiary dark:text-fg-tertiary mt-0.5 line-clamp-2">{task.description}</p>
+          )}
+          {notes.latest && (
+            <p className="text-xs text-fg-secondary dark:text-fg-tertiary mt-1 line-clamp-2" title={notes.full}>
+              <span className="font-medium">Note:</span> {notes.latest}{notes.count > 1 ? ` (+${notes.count - 1})` : ''}
+            </p>
           )}
         </div>
         <span

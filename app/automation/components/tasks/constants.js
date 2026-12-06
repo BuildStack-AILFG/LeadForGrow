@@ -26,6 +26,7 @@ export const TABLE_COLUMNS = [
   { key: 'task', label: 'Task', minWidth: 200 },
   { key: 'lead', label: 'Lead', minWidth: 140 },
   { key: 'type', label: 'Type', minWidth: 100 },
+  { key: 'notes', label: 'Notes', minWidth: 200 },
   { key: 'due', label: 'Due', minWidth: 140 },
   { key: 'assignee', label: 'Assignee', minWidth: 120 },
   { key: 'actions', label: 'Actions', minWidth: 160 }

@@ -41,6 +41,8 @@ export const GET = withPlanAccess('settings', async (req) => {
       safety: await getSafetySummary(business._id, 'instagram'),
       lastSyncAt: ig.lastSyncAt || ig.lastVerified || fb.lastVerified,
       lastVerified: ig.lastVerified,
+      connectionType: ig.connectionType || (enabled ? 'manual' : null),
+      tokenExpiresAt: ig.tokenExpiresAt || null,
       commentAutomations: (ig.commentAutomations || []).map(serializeCommentRule),
     };
 
@@ -53,18 +55,17 @@ export const GET = withPlanAccess('settings', async (req) => {
   }
 });
 
+// Legacy: the old Facebook-dialog connect pointed at a callback route that never existed. The button now
+// uses Instagram Business Login (instagram-oauth); this answers with the same authorize URL for old clients.
 export const POST = withPlanAccess('settings', async (req) => {
   try {
-    const appId = process.env.META_APP_ID || process.env.FACEBOOK_APP_ID;
-    const redirectUri = `${process.env.NEXT_PUBLIC_APP_URL || ''}/api/auth/meta/callback?scope=instagram`;
-    if (!appId) {
-      return NextResponse.json({
-        success: false,
-        error: 'META_APP_ID not configured. Add it to environment variables.',
-      }, { status: 400 });
+    const { instagramLoginConfig, instagramRedirectUri } = await import('@/lib/meta/platformApps');
+    const { buildAuthorizeUrl, makeState } = await import('@/lib/instagram/oauth');
+    const cfg = instagramLoginConfig();
+    if (!cfg.enabled) {
+      return NextResponse.json({ success: false, error: `Connect with Instagram is not set up (missing ${cfg.missing.join(', ')}).` }, { status: 400 });
     }
-    const scopes = ['instagram_basic', 'instagram_manage_messages', 'pages_show_list', 'pages_messaging'].join(',');
-    const authUrl = `https://www.facebook.com/v21.0/dialog/oauth?client_id=${appId}&redirect_uri=${encodeURIComponent(redirectUri)}&scope=${scopes}&response_type=code&state=instagram`;
+    const authUrl = buildAuthorizeUrl({ appId: cfg.appId, redirectUri: instagramRedirectUri(req), state: makeState(req.user.businessId, req.user.userId) });
     return NextResponse.json({ success: true, data: { authUrl } });
   } catch (error) {
     return NextResponse.json({ success: false, error: serverErrorMessage(error) }, { status: 500 });
@@ -111,6 +112,8 @@ export const PUT = withPlanAccess('settings', async (req) => {
       igUserId: account.igUserId || igUserId || business.integrationCredentials.instagram?.igUserId || null,
       username: account.username || username || business.integrationCredentials.instagram?.username || null,
       webhookStatus: 'active',
+      connectionType: 'manual',
+      tokenExpiresAt: null,
       disconnectedAt: null,
       lastVerified: new Date(),
     };
